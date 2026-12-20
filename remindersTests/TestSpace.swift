@@ -161,7 +161,7 @@ final class TestSpace {
 	private(set) var lists: [String: String] = [:]
 	private(set) var groups: [String: String] = [:]
 	private(set) var sections: [String: (name: String, listID: String)] = [:]
-	private(set) var smartLists: [String: String] = [:]
+	private(set) var smartLists: [String: ShownSmartList] = [:]
 	private(set) var reminders: Set<String> = []
 	private(set) var completed: Set<String> = []
 
@@ -193,7 +193,7 @@ final class TestSpace {
 		try ledger.requireSettledChanges()
 		let smart = try readSmartLists().filter { TestList.isTestName($0.name) }
 		try #require(Set(smart.map(\.id)) == Set(smartLists.keys), "stopped: the smart lists with the test name changed")
-		try #require(smart.allSatisfy { smartLists[$0.id] == $0.name }, "stopped: a test smart list changed")
+		try #require(smart.allSatisfy { smartLists[$0.id]?.name == $0.name }, "stopped: a test smart list changed")
 		let rows = try readLists().filter { TestList.isTestName($0.name) }
 		try #require(Set(rows.map(\.id)) == Set(lists.keys), "stopped: the lists with the test name changed")
 		try #require(
@@ -262,7 +262,7 @@ final class TestSpace {
 				try ledger.settle(id: nil, "nothing was created")
 			} else if found.count == 1 {
 				try record(found[0].id, "created by a failed create")
-				smartLists[found[0].id] = name
+				smartLists[found[0].id] = found[0]
 			}
 		}
 		try #require(run.status == 0, "\(run.errorOutput)")
@@ -271,7 +271,10 @@ final class TestSpace {
 		try #require(result.change == "create" && !result.dryRun && result.smartList.name == name)
 		try #require(!outside.smartLists.contains { $0.id == id }, "the create gave a smart list that existed before")
 		try record(id)
-		smartLists[id] = name
+		let url = try #require(result.smartList.url)
+		let created = ShownSmartList(filter: result.smartList.filter, id: id, name: name, url: url)
+		smartLists[id] = created
+		try #require(try readSmartLists().contains(created), "the new smart list reads back differently")
 		return id
 	}
 
@@ -377,8 +380,10 @@ final class TestSpace {
 		try #require(reminderIDs.allSatisfy(reminders.contains), "stopped: a reminder is not a reminder of this test")
 		try requireOwned()
 		let targets = try members().filter { reminderIDs.contains($0.id ?? "") }
-		try ledger.intend(kind: arguments.first)
-		let run = try liveRun(arguments + ["--json"])
+		let run = try TagWriteGuard.guarded(arguments, owned: smartLists, smartLists: readSmartLists) {
+			try ledger.intend(kind: arguments.first)
+			return try liveRun(arguments + ["--json"])
+		}
 		let after = try members()
 		let generated = after.filter { !reminders.contains($0.id ?? "") }
 		try #require(
@@ -505,10 +510,9 @@ final class TestSpace {
 		for id in smartLists.keys.sorted() {
 			_ = try deleteSmartList(id)
 		}
-		for name in Set(try members().flatMap(\.tags)).filter(TestTag.isTestName).sorted() {
-			if try !carriers(of: name).isEmpty {
-				_ = try changeTag(["delete", name, "--yes"], of: [name])
-			}
+		let tagged = try members().compactMap { reminder in reminder.id.map { (id: $0, tags: reminder.tags) } }
+		for cleanup in TagWriteGuard.cleanupWrites(of: tagged) {
+			_ = try changed([cleanup.id], cleanup.arguments)
 		}
 		if !reminders.isEmpty {
 			let tops = try lists.keys.sorted().flatMap { try shown($0) }.filter { $0.parentID == nil }.compactMap(\.id)
