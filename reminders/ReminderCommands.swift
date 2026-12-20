@@ -55,6 +55,30 @@ struct Show: ParsableCommand {
 	}
 }
 
+struct Selection: ParsableCommand {
+	static let configuration = CommandConfiguration(
+		abstract: "Print the reminder that is selected in Reminders.",
+		discussion: """
+			Needs the Accessibility permission. The command sends Copy to Reminders \
+			and then puts the earlier content of the clipboard back.
+			"""
+	)
+
+	@OptionGroup var output: OutputOptions
+
+	func run() throws {
+		try output.reporting {
+			let ids = try SelectionReader.live().reminderIDs()
+			let store = try connect()
+			let lists = try Lists.read(from: store)
+			let reminders = try store.reminders()
+			let reminder = try Reminder.selected(among: ids, in: reminders)
+			let shown = try reminderOutput(showing: [reminder], of: reminders, in: lists, from: store)
+			print(output.wantsJSON ? try shown.json(reminder) : try shown.text([reminder]))
+		}
+	}
+}
+
 struct Add: ParsableCommand {
 	static let configuration = CommandConfiguration(
 		abstract: "Add a reminder. With no --list, --section and --parent, it goes to the default list."

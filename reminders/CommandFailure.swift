@@ -125,6 +125,46 @@ struct CommandFailure: Error {
 			exitCode = 3
 			message = "The request for the Reminders permission got no answer in \(Int(RemindersAccess.answerDeadline)) seconds."
 			hint = Self.settingHint
+		case SelectionError.accessibilityMissing:
+			code = "permission-denied"
+			exitCode = 3
+			message = "reminders does not have the Accessibility permission."
+			hint = "Allow reminders in System Settings > Privacy & Security > Accessibility, then run the command again."
+		case SelectionError.clipboardDenied:
+			code = "permission-denied"
+			exitCode = 3
+			message = "reminders is not allowed to read the clipboard."
+			hint = "Allow reminders in System Settings > Privacy & Security > Paste from Other Apps, then run the command again."
+		case SelectionError.noReminderSelected:
+			code = "not-found"
+			exitCode = 1
+			message = "No reminder is selected in Reminders."
+			hint = "Select one reminder in Reminders, with no text cursor in its title, then run 'reminders selection' again."
+		case SelectionError.severalReminders(let count):
+			code = "ambiguous"
+			exitCode = 1
+			message = "\(count) reminders are selected in Reminders."
+			hint = "Select only one reminder, then run 'reminders selection' again."
+		case SelectionError.clipboardNotSaveable:
+			code = "clipboard-not-safe"
+			exitCode = 4
+			message = "The clipboard has content that cannot be saved and put back, so nothing was copied."
+			hint = "Copy some plain text, then run 'reminders selection' again."
+		case SelectionError.clipboardNotRestored:
+			code = "clipboard-not-restored"
+			exitCode = 4
+			message = "The earlier content of the clipboard could not be put back."
+			hint = "Copy it again from where you got it."
+		case SelectionError.unreadableCopy:
+			code = "reminders-error"
+			exitCode = 4
+			message = "The copy from Reminders does not name a reminder in a known form."
+			hint = "Select one reminder in Reminders and run the command again. A new version of Reminders can use a form that this tool does not know."
+		case SelectionError.copyNotSent:
+			code = "reminders-error"
+			exitCode = 4
+			message = "The Copy command could not be sent to Reminders."
+			hint = "Run the command again. If it fails again, quit Reminders and open it again."
 		default:
 			code = "reminders-error"
 			exitCode = 4
