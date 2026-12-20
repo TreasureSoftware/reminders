@@ -25,4 +25,25 @@ struct LiveListsTests {
 			#expect(row["group"] is NSNull || row["group"] is [String: String])
 		}
 	}
+
+	@Test func bothJSONFlagsGiveTheSameBytesAndNeitherFormWaitsForInput() throws {
+		func run(_ arguments: [String]) throws -> ToolRun {
+			let input = Pipe()
+			defer { try? input.fileHandleForWriting.close() }
+			return try BuiltTool.run(arguments, input: input, timeLimit: 90)
+		}
+
+		let flag = try run(["lists", "--json"])
+		try #require(flag.status == 0, "\(flag.errorOutput)")
+		let format = try run(["lists", "--format", "json"])
+		let text = try run(["lists"])
+		let again = try run(["lists"])
+
+		#expect(format.status == 0)
+		#expect(format.output == flag.output)
+		#expect(format.errorOutput.isEmpty)
+		#expect(text.status == 0)
+		#expect(text.output == again.output)
+		#expect(!(text.output + flag.output).contains("\u{1B}"))
+	}
 }

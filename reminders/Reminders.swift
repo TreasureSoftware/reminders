@@ -19,26 +19,21 @@ struct Lists: ParsableCommand {
 		abstract: "Print each list with its group and its count of incomplete reminders."
 	)
 
-	@Flag(help: "Print JSON.")
-	var json = false
+	@OptionGroup var output: OutputOptions
 
 	func run() throws {
 		do {
 			try RemindersAccess.requireFullAccess()
 			let lists = try ReminderStore().lists()
 			try ReminderList.requireEveryList(RemindersAccess.listIdentifiers(), in: lists)
-			let output = json ? try ListOutput.json(lists) : ListOutput.text(lists)
-			if !output.isEmpty {
-				print(output)
+			let text = output.wantsJSON ? try ListOutput.json(lists) : ListOutput.text(lists)
+			if !text.isEmpty {
+				print(text)
 			}
 		} catch {
 			let failure = CommandFailure(error)
-			printError(json ? try failure.json() : failure.text())
+			failure.report(asJSON: output.wantsJSON)
 			throw ExitCode(failure.exitCode)
 		}
 	}
-}
-
-func printError(_ text: String) {
-	FileHandle.standardError.write(Data("\(text)\n".utf8))
 }

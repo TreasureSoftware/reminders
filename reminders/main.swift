@@ -1,13 +1,22 @@
 import ArgumentParser
 import Foundation
 
+let commandWords = CommandWords(Array(CommandLine.arguments.dropFirst()))
+
+func end(with failure: CommandFailure) -> Never {
+	failure.report(asJSON: commandWords.wantsJSON)
+	exit(failure.exitCode)
+}
+
 let parentWatch: any DispatchSourceProcess
 do {
 	parentWatch = try ResponsibleProcess.restartIfNeeded()
 } catch {
-	let failure = CommandFailure(error)
-	printError(failure.text())
-	exit(failure.exitCode)
+	end(with: CommandFailure(error))
+}
+
+if let failure = UsageFailure.unknownHelpTopic(in: commandWords) {
+	end(with: failure)
 }
 
 do {
@@ -16,11 +25,9 @@ do {
 } catch let code as ExitCode {
 	exit(code.rawValue)
 } catch {
-	let message = Reminders.fullMessage(for: error)
 	if Reminders.exitCode(for: error).isSuccess {
-		print(message)
+		print(Reminders.fullMessage(for: error))
 		exit(0)
 	}
-	printError(message)
-	exit(1)
+	end(with: UsageFailure.failure(for: error, in: commandWords))
 }

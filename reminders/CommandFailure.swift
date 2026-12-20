@@ -8,6 +8,17 @@ struct CommandFailure: Error {
 
 	private static let settingHint = "Allow reminders in System Settings > Privacy & Security > Reminders, then run the command again."
 
+	private init(code: String, exitCode: Int32, message: String, hint: String) {
+		self.code = code
+		self.exitCode = exitCode
+		self.message = message
+		self.hint = hint
+	}
+
+	static func usage(_ message: String, hint: String) -> CommandFailure {
+		CommandFailure(code: "usage", exitCode: 1, message: message, hint: hint)
+	}
+
 	init(_ error: any Error) {
 		switch error {
 		case RemindersAccessError.denied:
@@ -27,6 +38,11 @@ struct CommandFailure: Error {
 			message = "Reminders failed: \(detail)"
 			hint = "Run the command again. If it fails again, open the Reminders app and check that it shows your lists."
 		}
+	}
+
+	func report(asJSON: Bool) {
+		let line = (asJSON ? try? json() : nil) ?? text()
+		FileHandle.standardError.write(Data("\(line)\n".utf8))
 	}
 
 	func text() -> String {

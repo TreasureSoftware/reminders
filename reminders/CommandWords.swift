@@ -1,0 +1,42 @@
+struct CommandWords {
+	private static let optionsWithValue: Set = [
+		"--add-tag", "--attach", "--due", "--format", "--from", "--group", "--list", "--location", "--name", "--notes",
+		"--parent", "--priority", "--remove-tag", "--repeat", "--repeat-every", "--search", "--section", "--tag",
+		"--template", "--title", "--to", "--url",
+	]
+
+	private(set) var words: [String] = []
+	private(set) var leadingOptions: [String] = []
+	private(set) var trailingOptions: [String] = []
+	private(set) var wantsJSON = false
+	private(set) var hasWrongFormat = false
+
+	init(_ arguments: [String]) {
+		var remaining = arguments[...]
+		while let argument = remaining.popFirst() {
+			if argument == "--" {
+				words += remaining
+				return
+			}
+			guard argument.hasPrefix("-"), argument.count > 1 else {
+				words.append(argument)
+				continue
+			}
+			let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
+			let name = parts[0]
+			var value = parts.count > 1 ? parts[1] : nil
+			if value == nil, Self.optionsWithValue.contains(name), remaining.first?.hasPrefix("-") == false {
+				value = remaining.popFirst()
+			}
+			if words.isEmpty {
+				leadingOptions.append(name)
+			} else {
+				trailingOptions.append(name)
+			}
+			if name == "--format" {
+				hasWrongFormat = hasWrongFormat || value != "json"
+			}
+			wantsJSON = wantsJSON || name == "--json" || (name == "--format" && value == "json")
+		}
+	}
+}

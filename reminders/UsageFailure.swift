@@ -1,0 +1,128 @@
+import ArgumentParser
+
+enum UsageFailure {
+	private static let reminderVerbs: Set = ["complete", "delete", "edit", "move", "open", "show", "uncomplete"]
+
+	static func unknownHelpTopic(in line: CommandWords) -> CommandFailure? {
+		guard line.words.first == "help", line.words.count > 1 else { return nil }
+		let topic = line.words[1]
+		guard topic != "help", command(named: topic) == nil else { return nil }
+		return unknownCommand(topic)
+	}
+
+	static func failure(for error: any Error, in line: CommandWords) -> CommandFailure {
+		let verb = line.words.first
+		if verb == "add", line.words.count > 2 {
+			return .usage(
+				"add takes one title, and --list names the list.\(absence(of: "add"))",
+				hint: "reminders add TITLE --list LIST"
+			)
+		}
+		if let verb, reminderVerbs.contains(verb), line.words.dropFirst().contains(where: isNumberInList) {
+			return .usage(
+				"\(verb) needs the ID of the reminder, not its number in a list.\(absence(of: verb))",
+				hint: "reminders show LIST prints each reminder with its ID."
+			)
+		}
+		if let verb, verb != "help", command(named: verb) == nil {
+			return unknownCommand(verb)
+		}
+		let named = (verb == "help" ? line.words.dropFirst().first : verb).flatMap(command)
+		if let failure = misplacedOption(in: line, before: named) ?? unknownOption(in: line, of: named) {
+			return failure
+		}
+		let help = "Run '\(spelling(of: named)) --help' to see the correct command."
+		return .usage(
+			Reminders.message(for: error),
+			hint: line.hasWrongFormat ? "Use --json or --format json. \(help)" : help
+		)
+	}
+
+	private static func unknownCommand(_ word: String) -> CommandFailure {
+		let nearest = nearest(to: word, in: Reminders.configuration.subcommands.map { $0._commandName })
+		return .usage(
+			"reminders has no command '\(word)'.",
+			hint: "The nearest command is 'reminders \(nearest)'. Run 'reminders --help' to see all commands."
+		)
+	}
+
+	private static func misplacedOption(in line: CommandWords, before named: ParsableCommand.Type?) -> CommandFailure? {
+		let rootOptions = options(of: Reminders.self)
+		for option in line.leadingOptions where !rootOptions.contains(option) {
+			let candidates = named.map { [$0] } ?? Reminders.configuration.subcommands
+			guard let target = candidates.first(where: { options(of: $0).contains(option) }) else { continue }
+			return .usage(
+				"\(option) comes after the command.",
+				hint: "\(spelling(of: target)) \(spelling(ofOption: option))"
+			)
+		}
+		return nil
+	}
+
+	private static func unknownOption(in line: CommandWords, of named: ParsableCommand.Type?) -> CommandFailure? {
+		let accepted = options(of: named ?? Reminders.self)
+		guard let option = (line.leadingOptions + line.trailingOptions).first(where: { !accepted.contains($0) }) else {
+			return nil
+		}
+		let elsewhere = named == nil ? Reminders.configuration.subcommands.flatMap(options) : []
+		let nearest = nearest(to: option, in: (accepted + elsewhere).filter { $0.hasPrefix("--") })
+		let owner = accepted.contains(nearest)
+			? named
+			: Reminders.configuration.subcommands.first { options(of: $0).contains(nearest) }
+		return .usage(
+			"\(spelling(of: named)) has no option \(option). The nearest option is \(nearest).",
+			hint: "\(spelling(of: owner)) \(spelling(ofOption: nearest))"
+		)
+	}
+
+	private static func command(named name: String) -> ParsableCommand.Type? {
+		Reminders.configuration.subcommands.first { $0._commandName == name }
+	}
+
+	private static func spelling(of command: ParsableCommand.Type?) -> String {
+		command.map { "reminders \($0._commandName)" } ?? "reminders"
+	}
+
+	private static func spelling(ofOption option: String) -> String {
+		option == "--format" ? "--format json" : option
+	}
+
+	private static func absence(of verb: String) -> String {
+		command(named: verb) == nil ? " This version does not have \(verb) yet." : ""
+	}
+
+	private static func isNumberInList(_ word: String) -> Bool {
+		!word.isEmpty && word.count < 8 && word.allSatisfy { $0.isASCII && $0.isNumber }
+	}
+
+	private static func options(of command: ParsableCommand.Type) -> [String] {
+		Reminders.helpMessage(for: command, columns: 200)
+			.split(separator: "\n")
+			.map { $0.drop(while: \.isWhitespace) }
+			.filter { $0.hasPrefix("-") }
+			.flatMap { line in
+				line.split(separator: " ")
+					.prefix { $0.hasPrefix("-") }
+					.map { String($0.prefix { $0 != "," }) }
+			}
+	}
+
+	private static func nearest(to word: String, in candidates: [String]) -> String {
+		candidates.min { (distance(word, $0), $0) < (distance(word, $1), $1) } ?? "--help"
+	}
+
+	private static func distance(_ first: String, _ second: String) -> Int {
+		let target = Array(second)
+		var row = Array(0...target.count)
+		for (index, character) in first.enumerated() {
+			var diagonal = row[0]
+			row[0] = index + 1
+			for column in target.indices {
+				let above = row[column + 1]
+				row[column + 1] = min(above + 1, row[column] + 1, diagonal + (character == target[column] ? 0 : 1))
+				diagonal = above
+			}
+		}
+		return row[target.count]
+	}
+}

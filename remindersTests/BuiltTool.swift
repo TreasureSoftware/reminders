@@ -15,7 +15,7 @@ enum BuiltTool {
 		Bundle(for: BundleLocator.self).bundleURL.deletingLastPathComponent().appending(path: "reminders")
 	}
 
-	static func run(_ arguments: [String], timeLimit: TimeInterval = 10) throws -> ToolRun {
+	static func run(_ arguments: [String], input: Any = FileHandle.nullDevice, timeLimit: TimeInterval = 10) throws -> ToolRun {
 		let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
 		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 		defer { try? FileManager.default.removeItem(at: folder) }
@@ -28,7 +28,7 @@ enum BuiltTool {
 		let process = Process()
 		process.executableURL = url
 		process.arguments = arguments
-		process.standardInput = FileHandle.nullDevice
+		process.standardInput = input
 		process.standardOutput = try FileHandle(forWritingTo: outputURL)
 		process.standardError = try FileHandle(forWritingTo: errorURL)
 
