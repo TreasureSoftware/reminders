@@ -57,14 +57,64 @@ struct ShownReminder: Decodable, Equatable {
 		let url: String
 	}
 
+	struct Location: Decodable, Equatable {
+		let latitude: Double
+		let longitude: Double
+		let proximity: String
+		let radius: Double
+		let title: String
+	}
+
+	struct Repeat: Decodable, Equatable {
+		let custom: Bool
+		let frequency: String
+		let interval: Int
+	}
+
+	struct Fields: Equatable {
+		let due: String?
+		let flagged: Bool
+		let link: String?
+		let location: Location?
+		let notes: String?
+		let priority: String
+		let repeatRule: Repeat?
+		let title: String
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs, title, url
+		case repeatRule = "repeat"
+	}
+
 	let completed: Bool
+	let due: String?
+	let flagged: Bool
 	let id: String?
+	let link: String?
 	let list: List
+	let location: Location?
+	let notes: String?
 	let parentID: String?
+	let priority: String
+	let repeatRule: Repeat?
 	let section: Section?
 	let subtaskIDs: [String]
 	let title: String
 	let url: String?
+
+	var fields: Fields {
+		Fields(
+			due: due,
+			flagged: flagged,
+			link: link,
+			location: location,
+			notes: notes,
+			priority: priority,
+			repeatRule: repeatRule,
+			title: title
+		)
+	}
 }
 
 struct ReminderResult: Decodable {
@@ -73,6 +123,7 @@ struct ReminderResult: Decodable {
 	let reminder: ShownReminder?
 	let reminders: [ShownReminder]?
 	let removedReminderCount: Int?
+	let changedReminderCount: Int?
 }
 
 struct ShownList: Decodable, Equatable {

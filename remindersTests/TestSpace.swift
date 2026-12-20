@@ -55,6 +55,7 @@ final class TestSpace {
 	private(set) var groups: [String: String] = [:]
 	private(set) var sections: [String: (name: String, listID: String)] = [:]
 	private(set) var reminders: Set<String> = []
+	private(set) var completed: Set<String> = []
 
 	init() throws {
 		let (ledger, identities) = try TestList.prepare()
@@ -99,11 +100,12 @@ final class TestSpace {
 		for row in rows {
 			let members = try shown(row.id)
 			let unknown = members.count { member in
-				!reminders.contains(member.id ?? "") || member.list.id != row.id || member.completed
+				!reminders.contains(member.id ?? "") || member.list.id != row.id
+					|| member.completed != completed.contains(member.id ?? "")
 					|| !member.subtaskIDs.allSatisfy(reminders.contains)
 			}
 			try #require(unknown == 0, "stopped: a test list has \(unknown) reminders that this test does not know")
-			try #require(row.incompleteCount == members.count, "stopped: the count of a test list differs")
+			try #require(row.incompleteCount == members.count { !$0.completed }, "stopped: the count of a test list differs")
 			seen.formUnion(members.compactMap(\.id))
 		}
 		try #require(seen == reminders, "stopped: a reminder of this test is not in a test list")
@@ -179,7 +181,12 @@ final class TestSpace {
 	func add(_ title: String, _ target: [String]) throws -> ShownReminder {
 		try requireOwned()
 		try ledger.intend(kind: "reminder")
-		let result = try reminderWrite(["add", title] + target)
+		let run = try liveRun(["add", title, "--json"] + target)
+		if run.status != 0 {
+			try accountForFailedAdd(of: title)
+		}
+		try #require(run.status == 0, "\(run.errorOutput)")
+		let result = try JSONDecoder().decode(ReminderResult.self, from: Data(run.output.utf8))
 		let reminder = try #require(result.reminder)
 		let id = try #require(reminder.id)
 		try #require(result.change == "create" && !result.dryRun && reminder.title == title)
@@ -187,6 +194,51 @@ final class TestSpace {
 		try record(id, "created")
 		reminders.insert(id)
 		return reminder
+	}
+
+	private func members() throws -> [ShownReminder] {
+		try lists.keys.sorted().flatMap { try shown($0) }
+	}
+
+	private func accountForFailedAdd(of title: String) throws {
+		let found = try members().filter { $0.title == title && !reminders.contains($0.id ?? "") }
+		if found.isEmpty {
+			try ledger.settle(id: nil, "nothing was created")
+		} else if found.count == 1, let id = found[0].id {
+			try record(id, "created by a failed add")
+			reminders.insert(id)
+		}
+	}
+
+	func change(_ reminderIDs: [String], _ arguments: [String]) throws -> ToolRun {
+		try #require(reminderIDs.allSatisfy(reminders.contains), "stopped: a reminder is not a reminder of this test")
+		try requireOwned()
+		let targets = try members().filter { reminderIDs.contains($0.id ?? "") }
+		try ledger.intend(kind: arguments.first)
+		let run = try liveRun(arguments + ["--json"])
+		let after = try members()
+		let generated = after.filter { !reminders.contains($0.id ?? "") }
+		try #require(
+			generated.allSatisfy { new in targets.contains { $0.title == new.title && $0.repeatRule != nil } },
+			"stopped: a test list has a reminder that this write cannot have made"
+		)
+		for id in generated.compactMap(\.id) {
+			try ledger.intend(kind: "generated reminder")
+			try record(id, "created")
+			reminders.insert(id)
+		}
+		completed = Set(after.filter(\.completed).compactMap(\.id))
+		try ledger.settle(id: nil, run.status == 0 ? "done" : "failed, then read back")
+		try requireOwned()
+		return run
+	}
+
+	func changed(_ reminderIDs: [String], _ arguments: [String]) throws -> ReminderResult {
+		let run = try change(reminderIDs, arguments)
+		try #require(run.status == 0, "\(run.errorOutput)")
+		let result = try JSONDecoder().decode(ReminderResult.self, from: Data(run.output.utf8))
+		try #require(!result.dryRun)
+		return result
 	}
 
 	func move(_ reminderID: String, _ target: [String]) throws -> ReminderResult {
@@ -235,9 +287,15 @@ final class TestSpace {
 	func deleteReminders(_ ids: [String]) throws {
 		try #require(ids.allSatisfy(reminders.contains), "stopped: a reminder is not a reminder of this test")
 		try change("delete reminders") {
+			let preview = try reminderWrite(["delete", "--dry-run"] + ids)
+			try #require(
+				preview.reminders?.compactMap(\.id).allSatisfy(reminders.contains) == true,
+				"stopped: the delete would remove a reminder that this test does not know"
+			)
 			let result = try reminderWrite(["delete"] + ids)
 			try #require(result.reminders?.compactMap(\.id).allSatisfy(reminders.contains) == true)
 			reminders.subtract(result.reminders?.compactMap(\.id) ?? [])
+			completed.formIntersection(reminders)
 		}
 	}
 
