@@ -1,13 +1,16 @@
 import Foundation
 import ImageIO
 import Testing
+import os
 import UniformTypeIdentifiers
 
 struct SyntheticImages {
 	let folder: URL
 
 	init() throws {
-		folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+		let temporary = try #require(realpath(FileManager.default.temporaryDirectory.path, nil))
+		defer { free(temporary) }
+		folder = URL(filePath: String(cString: temporary), directoryHint: .isDirectory)
 			.appending(path: "reminders-images-\(UUID().uuidString)", directoryHint: .isDirectory)
 		try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 	}
@@ -343,9 +346,78 @@ struct AttachmentFileTests {
 
 		#expect(throws: AttachmentFileError.folderMissing(missing)) { try AttachmentFiles.save(attachment, to: missing) }
 		#expect(throws: AttachmentFileError.notAFolder(source.path)) { try AttachmentFiles.save(attachment, to: source.path) }
-		#expect(throws: AttachmentFileError.notAFolder(link)) { try AttachmentFiles.save(attachment, to: link) }
-		#expect(throws: AttachmentFileError.notAFolder(link)) { try AttachmentFiles.destination(for: attachment, in: link) }
+		#expect(throws: AttachmentFileError.linkedFolder(link)) { try AttachmentFiles.save(attachment, to: link) }
+		#expect(throws: AttachmentFileError.linkedFolder(link)) { try AttachmentFiles.destination(for: attachment, in: link) }
 		#expect(try images.contents(of: folder).isEmpty)
+	}
+
+	enum LinkedPath: CaseIterable {
+		case ancestor, relativeAncestor, leafWithSlash, dangling, linkBeforeParent
+	}
+
+	@Test(arguments: LinkedPath.allCases)
+	func writesNothingThroughALinkAnywhereInTheFolderPath(_ linked: LinkedPath) throws {
+		defer { images.remove() }
+		let redirected = try images.subfolder("redirected/out")
+		let link = images.folder.appending(path: "link").path
+		try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: redirected.deletingLastPathComponent().path)
+		let dangling = images.folder.appending(path: "dangling").path
+		try FileManager.default.createSymbolicLink(atPath: dangling, withDestinationPath: images.folder.appending(path: "none").path)
+		let path = switch linked {
+		case .ancestor: link + "/out"
+		case .relativeAncestor: relative(link + "/out")
+		case .leafWithSlash: link + "/"
+		case .dangling: dangling + "/out"
+		case .linkBeforeParent: link + "/../out"
+		}
+
+		#expect(throws: AttachmentFileError.linkedFolder(path)) { try AttachmentFiles.save(attachment, to: path) }
+		#expect(throws: AttachmentFileError.linkedFolder(path)) { try AttachmentFiles.destination(for: attachment, in: path) }
+		#expect(try images.contents(of: redirected).isEmpty)
+		#expect(try images.contents(of: redirected.deletingLastPathComponent()) == ["out"])
+		#expect(try images.contents(of: folder).isEmpty)
+	}
+
+	@Test(arguments: [false, true])
+	func savesTheSameBytesByAPhysicalAbsoluteOrRelativePath(isRelative: Bool) throws {
+		defer { images.remove() }
+		let path = isRelative ? relative(folder.path) : folder.path + "/"
+
+		let saved = try AttachmentFiles.save(attachment, to: path)
+
+		#expect(try Data(contentsOf: URL(filePath: saved)) == bytes)
+		#expect(try Data(contentsOf: folder.appending(path: "stored.png")) == bytes)
+		#expect(try images.contents(of: folder) == ["stored.png"])
+		#expect(throws: AttachmentFileError.exists(saved)) { try AttachmentFiles.save(attachment, to: path) }
+		#expect(try images.contents(of: folder) == ["stored.png"])
+	}
+
+	@Test func savesThatRaceLeaveOneWholeFileAndNoPartOfAnother() throws {
+		defer { images.remove() }
+		let large = Data((0..<4_000_000).map { UInt8(truncatingIfNeeded: $0) })
+		let attachment = stored(firstID, size: large.count, file: try images.file("large.bin", holding: large))
+		let saves = OSAllocatedUnfairLock(initialState: [Result<String, any Error>]())
+		let destination = folder.path
+
+		DispatchQueue.concurrentPerform(iterations: 12) { _ in
+			let save = Result { try AttachmentFiles.save(attachment, to: destination) }
+			saves.withLock { $0.append(save) }
+		}
+
+		let outcomes = saves.withLock { $0 }
+		let path = folder.appending(path: "large.bin").path
+		#expect(outcomes.count { (try? $0.get()) == path } == 1)
+		#expect(outcomes.count { outcome in
+			guard case .failure(let error) = outcome else { return false }
+			return error as? AttachmentFileError == .exists(path)
+		} == 11)
+		#expect(try images.contents(of: folder) == ["large.bin"])
+		#expect(try Data(contentsOf: URL(filePath: path)) == large)
+	}
+
+	private func relative(_ absolute: String) -> String {
+		let depth = URL(filePath: FileManager.default.currentDirectoryPath).pathComponents.count - 1
+		return "./" + String(repeating: "../", count: depth) + absolute.dropFirst()
 	}
 
 	@Test(arguments: ["", ".", "..", "../escape.png", "a/b.png"])
@@ -405,6 +477,7 @@ struct AttachmentCommandTests {
 		(.unavailable, "attachment-unavailable", 4),
 		(.folderMissing("/x"), "not-found", 1),
 		(.notAFolder("/x"), "usage", 1),
+		(.linkedFolder("/x"), "usage", 1),
 		(.exists("/x"), "file-exists", 1),
 		(.writeDenied("/x"), "permission-denied", 3),
 		(.writeFailed("/x"), "file-error", 4),

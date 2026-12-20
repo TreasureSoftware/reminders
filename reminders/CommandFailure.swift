@@ -308,8 +308,13 @@ struct CommandFailure: Error {
 			)
 		case .notAFolder(let path):
 			usage(
-				"'\(path)' is a file or a link, not a folder, so nothing was saved.",
-				hint: "Give --to the real path of a folder."
+				"'\(path)' is not a folder, so nothing was saved.",
+				hint: "Give --to the path of a folder."
+			)
+		case .linkedFolder(let path):
+			usage(
+				"'\(path)' goes through a link, so nothing was saved.",
+				hint: "Give --to the physical path of the folder, which 'cd FOLDER && pwd -P' prints. On macOS, /tmp and /var are links to /private/tmp and /private/var."
 			)
 		case .exists(let path):
 			CommandFailure(

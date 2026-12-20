@@ -116,7 +116,7 @@ struct Attachments: ParsableCommand {
 
 		@Argument(help: "The ID or URL of the attachment, or the first 8 or more characters of its ID.")
 		var attachment: String
-		@Option(help: "The folder that gets the file.") var to: String
+		@Option(help: "The folder that gets the file. No part of its path can be a link.") var to: String
 		@Flag(help: "Print the change and make no change.") var dryRun = false
 		@OptionGroup var output: OutputOptions
 

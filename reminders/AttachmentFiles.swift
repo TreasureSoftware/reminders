@@ -5,6 +5,7 @@ enum AttachmentFileError: Error, Equatable {
 	case unavailable
 	case folderMissing(String)
 	case notAFolder(String)
+	case linkedFolder(String)
 	case exists(String)
 	case writeDenied(String)
 	case writeFailed(String)
@@ -51,11 +52,12 @@ enum AttachmentFiles {
 		}
 		let folderURL = URL(filePath: folder, directoryHint: .notDirectory)
 		let path = folderURL.appending(path: name, directoryHint: .notDirectory).path
-		let descriptor = open(folderURL.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+		let descriptor = open(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY)
 		guard descriptor >= 0 else {
 			switch errno {
 			case ENOENT: throw AttachmentFileError.folderMissing(folder)
-			case ENOTDIR, ELOOP: throw AttachmentFileError.notAFolder(folder)
+			case ENOTDIR: throw AttachmentFileError.notAFolder(folder)
+			case ELOOP: throw AttachmentFileError.linkedFolder(folder)
 			default: throw AttachmentFileError.writing(errno, to: folder)
 			}
 		}
