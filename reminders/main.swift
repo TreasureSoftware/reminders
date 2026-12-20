@@ -1,10 +1,8 @@
 import ArgumentParser
 import Foundation
 
-let commandWords = CommandWords(Array(CommandLine.arguments.dropFirst()))
-
 func end(with failure: CommandFailure) -> Never {
-	failure.report(asJSON: commandWords.wantsJSON)
+	failure.report(asJSON: CommandWords.current.wantsJSON)
 	exit(failure.exitCode)
 }
 
@@ -15,7 +13,7 @@ do {
 	end(with: CommandFailure(error))
 }
 
-if let failure = UsageFailure.unknownHelpTopic(in: commandWords) {
+if let failure = UsageFailure.unknownHelpTopic(in: .current) {
 	end(with: failure)
 }
 
@@ -29,5 +27,5 @@ do {
 		print(Reminders.fullMessage(for: error))
 		exit(0)
 	}
-	end(with: UsageFailure.failure(for: error, in: commandWords))
+	end(with: UsageFailure.failure(for: error, in: .current))
 }

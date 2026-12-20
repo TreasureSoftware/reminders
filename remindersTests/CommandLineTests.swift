@@ -76,6 +76,43 @@ struct CommandLineTests {
 		#expect(run.errorOutput.contains("Hint: reminders lists --json"), "\(run.errorOutput)")
 	}
 
+	@Test(arguments: [["help", "lists", "create"], ["lists", "create", "--help"]])
+	func explainsHowToCreateAList(arguments: [String]) throws {
+		let run = try BuiltTool.run(arguments)
+
+		#expect(run.status == 0)
+		#expect(run.output.contains("USAGE: reminders lists create"), "\(run.output)")
+		#expect(run.output.contains("--dry-run"))
+	}
+
+	@Test(arguments: [["help", "lists", "delete"], ["lists", "delete", "--help"]])
+	func explainsHowToDeleteAList(arguments: [String]) throws {
+		let run = try BuiltTool.run(arguments)
+
+		#expect(run.status == 0)
+		#expect(run.output.contains("USAGE: reminders lists delete"), "\(run.output)")
+		#expect(run.output.contains("--yes"))
+		#expect(run.output.contains("--dry-run"))
+	}
+
+	@Test(arguments: [
+		(["lists", "creat", "Groceries"], "reminders lists create"),
+		(["lists", "delet", "Groceries", "--yes"], "reminders lists delete"),
+		(["help", "lists", "creat"], "reminders lists create"),
+	])
+	func namesTheNearestListCommand(arguments: [String], nearest: String) throws {
+		let run = try refused(arguments)
+
+		#expect(run.errorOutput.contains("The nearest command is '\(nearest)'"), "\(run.errorOutput)")
+	}
+
+	@Test(arguments: [["lists", "create"], ["lists", "delete"], ["lists", "create", "one", "two"]])
+	func refusesAListCommandWithTheWrongCountOfArguments(arguments: [String]) throws {
+		let run = try refused(arguments)
+
+		#expect(run.errorOutput.contains("reminders \(arguments[0]) \(arguments[1]) --help"), "\(run.errorOutput)")
+	}
+
 	@Test func showsHowToAddWhenAddHasTwoArguments() throws {
 		let run = try refused(["add", "Groceries", "Buy milk"])
 

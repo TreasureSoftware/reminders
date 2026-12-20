@@ -3,11 +3,15 @@ import ArgumentParser
 enum UsageFailure {
 	private static let reminderVerbs: Set = ["complete", "delete", "edit", "move", "open", "show", "uncomplete"]
 
+	private static let longestTypo = 2
+
 	static func unknownHelpTopic(in line: CommandWords) -> CommandFailure? {
-		guard line.words.first == "help", line.words.count > 1 else { return nil }
-		let topic = line.words[1]
-		guard topic != "help", command(named: topic) == nil else { return nil }
-		return unknownCommand(topic)
+		guard line.words.first == "help", line.words.count > 1, line.words[1] != "help" else { return nil }
+		let topics = line.words.dropFirst()
+		let known = path(of: topics)
+		guard let parent = known.last else { return unknownCommand(topics[topics.startIndex], under: nil) }
+		guard !parent.configuration.subcommands.isEmpty, let stray = topics.dropFirst(known.count).first else { return nil }
+		return unknownCommand(stray, under: parent)
 	}
 
 	static func failure(for error: any Error, in line: CommandWords) -> CommandFailure {
@@ -25,11 +29,21 @@ enum UsageFailure {
 			)
 		}
 		if let verb, verb != "help", command(named: verb) == nil {
-			return unknownCommand(verb)
+			return unknownCommand(verb, under: nil)
 		}
-		let named = (verb == "help" ? line.words.dropFirst().first : verb).flatMap(command)
+		let words = line.words.drop { $0 == "help" }
+		let known = path(of: words)
+		let named = known.last
+		let subcommands = named?.configuration.subcommands ?? []
+		let stray = subcommands.isEmpty ? nil : words.dropFirst(known.count).first
+		if let stray, distance(stray, nearest(to: stray, in: subcommands.map { $0._commandName })) <= longestTypo {
+			return unknownCommand(stray, under: named)
+		}
 		if let failure = misplacedOption(in: line, before: named) ?? unknownOption(in: line, of: named) {
 			return failure
+		}
+		if let stray {
+			return unknownCommand(stray, under: named)
 		}
 		let help = "Run '\(spelling(of: named)) --help' to see the correct command."
 		return .usage(
@@ -38,12 +52,24 @@ enum UsageFailure {
 		)
 	}
 
-	private static func unknownCommand(_ word: String) -> CommandFailure {
-		let nearest = nearest(to: word, in: Reminders.configuration.subcommands.map { $0._commandName })
+	private static func unknownCommand(_ word: String, under parent: ParsableCommand.Type?) -> CommandFailure {
+		let subcommands = (parent ?? Reminders.self).configuration.subcommands
+		let nearest = nearest(to: word, in: subcommands.map { $0._commandName })
 		return .usage(
-			"reminders has no command '\(word)'.",
-			hint: "The nearest command is 'reminders \(nearest)'. Run 'reminders --help' to see all commands."
+			"\(spelling(of: parent)) has no command '\(word)'.",
+			hint: "The nearest command is '\(spelling(of: parent)) \(nearest)'. Run '\(spelling(of: parent)) --help' to see all commands."
 		)
+	}
+
+	private static func path(of words: some Sequence<String>) -> [ParsableCommand.Type] {
+		var path: [ParsableCommand.Type] = []
+		var parent: ParsableCommand.Type = Reminders.self
+		for word in words {
+			guard let next = parent.configuration.subcommands.first(where: { $0._commandName == word }) else { break }
+			path.append(next)
+			parent = next
+		}
+		return path
 	}
 
 	private static func misplacedOption(in line: CommandWords, before named: ParsableCommand.Type?) -> CommandFailure? {
@@ -80,7 +106,19 @@ enum UsageFailure {
 	}
 
 	private static func spelling(of command: ParsableCommand.Type?) -> String {
-		command.map { "reminders \($0._commandName)" } ?? "reminders"
+		(["reminders"] + (command.flatMap { names(to: $0, from: Reminders.self) } ?? [])).joined(separator: " ")
+	}
+
+	private static func names(to command: ParsableCommand.Type, from parent: ParsableCommand.Type) -> [String]? {
+		for child in parent.configuration.subcommands {
+			if child == command {
+				return [child._commandName]
+			}
+			if let rest = names(to: command, from: child) {
+				return [child._commandName] + rest
+			}
+		}
+		return nil
 	}
 
 	private static func spelling(ofOption option: String) -> String {

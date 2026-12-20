@@ -8,7 +8,7 @@ struct CommandFailure: Error {
 
 	private static let settingHint = "Allow reminders in System Settings > Privacy & Security > Reminders, then run the command again."
 
-	private init(code: String, exitCode: Int32, message: String, hint: String) {
+	init(code: String, exitCode: Int32, message: String, hint: String) {
 		self.code = code
 		self.exitCode = exitCode
 		self.message = message
@@ -21,6 +21,26 @@ struct CommandFailure: Error {
 
 	init(_ error: any Error) {
 		switch error {
+		case let failure as CommandFailure:
+			self = failure
+		case ListReferenceError.notFound(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No list matches '\(reference)'."
+			hint = "Run 'reminders lists' to see each list with its ID and URL."
+		case ListReferenceError.ambiguous(let reference, let lists):
+			code = "ambiguous"
+			exitCode = 1
+			let matches = lists.map { list in
+				list.id.uuidString + (list.group.map { " (group \(ListOutput.singleLine($0.name)))" } ?? "")
+			}
+			message = "'\(reference)' matches \(lists.count) lists: \(matches.joined(separator: ", "))."
+			hint = "Use the full ID or the URL of one list, from 'reminders lists'."
+		case let change as UnconfirmedChange:
+			code = "unconfirmed-change"
+			exitCode = 4
+			message = "Reminders did not confirm the change: \(change.detail)"
+			hint = "Run 'reminders lists' to see the current state before you run the command again."
 		case RemindersAccessError.denied:
 			code = "permission-denied"
 			exitCode = 3

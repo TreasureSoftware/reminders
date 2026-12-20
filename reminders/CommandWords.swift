@@ -5,6 +5,8 @@ struct CommandWords {
 		"--template", "--title", "--to", "--url",
 	]
 
+	static let current = CommandWords(Array(CommandLine.arguments.dropFirst()))
+
 	private(set) var words: [String] = []
 	private(set) var leadingOptions: [String] = []
 	private(set) var trailingOptions: [String] = []

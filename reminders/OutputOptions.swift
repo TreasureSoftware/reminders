@@ -11,5 +11,15 @@ struct OutputOptions: ParsableArguments {
 	@Option(help: "Print in this format. 'json' is the same as --json.")
 	var format: OutputFormat?
 
-	var wantsJSON: Bool { json || format == .json }
+	func reporting(_ body: () throws -> Void) throws {
+		do {
+			try body()
+		} catch {
+			let failure = CommandFailure(error)
+			failure.report(asJSON: wantsJSON)
+			throw ExitCode(failure.exitCode)
+		}
+	}
+
+	var wantsJSON: Bool { json || format == .json || CommandWords.current.wantsJSON }
 }
