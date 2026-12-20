@@ -27,7 +27,7 @@ extension LiveListsTests {
 			let open = try liveRun(["show", list.id, "--json"])
 			try #require(open.status == 0, "show stopped with status \(open.status)")
 			let again = try liveRun(["show", list.url, "--format", "json"])
-			let openRows = try JSONDecoder().decode([ShownReminder].self, from: Data(open.output.utf8))
+			let openRows = try JSONDecoder().decode(ShownList.self, from: Data(open.output.utf8)).reminders
 			let allRows = try shown(list.id)
 			let allIDs = Set(allRows.map(\.id))
 			completedCount += allRows.count { $0.completed }
@@ -89,7 +89,7 @@ extension LiveListsTests {
 		let text = try liveRun(["show", list.id])
 		#expect(
 			text.output.split(separator: "\n").first.map(String.init)
-				== "open\t\(parent.title)\t\(TestList.name)\t-\t\(parentID)\t\(parent.url ?? "")"
+				== "open\t\(parent.title)\t\(TestList.name)\t-\t-\t\(parentID)\t\(parent.url ?? "")"
 		)
 
 		_ = try requireFailure(["add", "reminders test nested", "--parent", childID], code: "usage")

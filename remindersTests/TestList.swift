@@ -19,6 +19,7 @@ struct WriteResult: Decodable {
 		let id: String?
 		let name: String
 		let url: String?
+		let group: ListRow.Group?
 	}
 
 	let change: String
@@ -50,10 +51,17 @@ struct ShownReminder: Decodable, Equatable {
 		let url: String
 	}
 
+	struct Section: Decodable, Equatable {
+		let id: String
+		let name: String
+		let url: String
+	}
+
 	let completed: Bool
 	let id: String?
 	let list: List
 	let parentID: String?
+	let section: Section?
 	let subtaskIDs: [String]
 	let title: String
 	let url: String?
@@ -67,24 +75,38 @@ struct ReminderResult: Decodable {
 	let removedReminderCount: Int?
 }
 
-func shown(_ reference: String) throws -> [ShownReminder] {
-	let run = try liveRun(["show", reference, "--completed", "--json"])
+struct ShownList: Decodable, Equatable {
+	let reminders: [ShownReminder]
+	let sections: [ShownReminder.Section]
+}
+
+func shownList(_ reference: String, completed: Bool = true) throws -> ShownList {
+	let run = try liveRun(["show", reference, "--json"] + (completed ? ["--completed"] : []))
 	try #require(run.status == 0, "show stopped with status \(run.status)")
-	return try JSONDecoder().decode([ShownReminder].self, from: Data(run.output.utf8))
+	return try JSONDecoder().decode(ShownList.self, from: Data(run.output.utf8))
+}
+
+func shown(_ reference: String) throws -> [ShownReminder] {
+	try shownList(reference).reminders
+}
+
+func liveResult<Result: Decodable>(_ arguments: [String], as type: Result.Type = Result.self) throws -> Result {
+	let run = try liveRun(arguments + ["--json"])
+	try #require(run.status == 0, "\(arguments): \(run.errorOutput)")
+	return try JSONDecoder().decode(Result.self, from: Data(run.output.utf8))
 }
 
 func reminderWrite(_ arguments: [String]) throws -> ReminderResult {
-	let run = try liveRun(arguments + ["--json"])
-	try #require(run.status == 0, "\(run.errorOutput)")
-	return try JSONDecoder().decode(ReminderResult.self, from: Data(run.output.utf8))
+	try liveResult(arguments)
 }
 
-private final class Ledger {
+final class Ledger {
 	struct Entry: Codable {
 		let intent: Date
 		var list: String?
 		var id: String?
 		var outcome: String?
+		var kind: String?
 	}
 
 	static let folder = URL.applicationSupportDirectory.appending(path: "io.decoding.reminders-tests")
@@ -117,14 +139,25 @@ private final class Ledger {
 		)
 	}
 
-	func intend(reminderIn list: String? = nil) throws {
-		entries.append(Entry(intent: Date(), list: list))
+	func intend(reminderIn list: String? = nil, kind: String? = nil) throws {
+		entries.append(Entry(intent: Date(), list: list, kind: kind))
 		try save()
+	}
+
+	func requireSettledChanges() throws {
+		try #require(
+			entries.allSatisfy { $0.outcome != nil || $0.id != nil },
+			"a write is not settled: make no write before a person compares Reminders with \(Self.file.path)"
+		)
 	}
 
 	func record(id: String) throws {
 		entries[entries.count - 1].id = id
 		try save()
+	}
+
+	func settleCreation(of id: String) throws {
+		try settle(id: id, "deleted")
 	}
 
 	func settle(id: String?, _ outcome: String) throws {
@@ -256,22 +289,25 @@ final class TestList {
 		try (ledger as! Ledger).settle(id: id, "deleted")
 	}
 
-	private static func prepare() throws -> (Ledger, Set<String>) {
+	static func prepare() throws -> (Ledger, Set<String>) {
 		let ledger = try Ledger()
 		try ledger.requireNoOpenEntry()
 		let rows = try readLists()
+		let groups = try liveResult(["groups"], as: [ShownGroup].self)
+		let sections = try liveResult(["sections"], as: [ShownSection].self)
+		let names = rows.map(\.name) + rows.compactMap(\.group?.name) + groups.map(\.name) + sections.map(\.name)
 		try #require(
-			rows.allSatisfy { !isTestName($0.name) && !isTestName($0.group?.name ?? "") },
-			"Reminders already has a list or a group with the test name: it is not touched"
+			!names.contains(where: isTestName),
+			"Reminders already has a list, group or section with the test name: it is not touched"
 		)
 		return (ledger, identities(rows))
 	}
 
-	private static func isTestName(_ other: String) -> Bool {
-		other.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) == .orderedSame
+	static func isTestName(_ other: String) -> Bool {
+		other.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix(name)
 	}
 
-	private static func identities(_ rows: [ListRow]) -> Set<String> {
+	static func identities(_ rows: [ListRow]) -> Set<String> {
 		Set(rows.map { "\($0.id) \($0.group?.id ?? "-") \($0.name)" })
 	}
 }

@@ -1,0 +1,317 @@
+import Foundation
+import Testing
+
+struct ShownGroup: Decodable, Equatable {
+	struct List: Decodable, Equatable {
+		let id: String
+		let name: String
+		let url: String
+	}
+
+	let id: String?
+	let lists: [List]
+	let name: String
+	let url: String?
+}
+
+struct ShownSection: Decodable, Equatable {
+	let id: String?
+	let list: ShownGroup.List
+	let name: String
+	let url: String?
+}
+
+struct GroupResult: Decodable {
+	let change: String
+	let dryRun: Bool
+	let group: ShownGroup
+}
+
+struct SectionResult: Decodable {
+	let change: String
+	let dryRun: Bool
+	let section: ShownSection
+}
+
+func readGroups() throws -> [ShownGroup] {
+	try liveResult(["groups"])
+}
+
+func readSections() throws -> [ShownSection] {
+	try liveResult(["sections"])
+}
+
+final class TestSpace {
+	private struct Outside: Equatable {
+		let lists: Set<String>
+		let groups: [ShownGroup]
+		let sections: [ShownSection]
+		let contents: [String: ShownList]
+	}
+
+	private let ledger: Ledger
+	private let outside: Outside
+	private(set) var lists: [String: String] = [:]
+	private(set) var groups: [String: String] = [:]
+	private(set) var sections: [String: (name: String, listID: String)] = [:]
+	private(set) var reminders: Set<String> = []
+
+	init() throws {
+		let (ledger, identities) = try TestList.prepare()
+		self.ledger = ledger
+		outside = Outside(
+			lists: identities,
+			groups: try readGroups(),
+			sections: try readSections(),
+			contents: try Self.contents(of: try readLists().map(\.id))
+		)
+	}
+
+	private static func contents(of listIDs: [String]) throws -> [String: ShownList] {
+		try Dictionary(uniqueKeysWithValues: listIDs.map { ($0, try shownList($0)) })
+	}
+
+	func requireOwned() throws {
+		try ledger.requireSettledChanges()
+		let rows = try readLists().filter { TestList.isTestName($0.name) }
+		try #require(Set(rows.map(\.id)) == Set(lists.keys), "stopped: the lists with the test name changed")
+		try #require(
+			rows.allSatisfy { lists[$0.id] == $0.name && ($0.group.map { groups[$0.id] != nil } ?? true) },
+			"stopped: a test list changed"
+		)
+		let named = try readGroups().filter { TestList.isTestName($0.name) }
+		try #require(Set(named.compactMap(\.id)) == Set(groups.keys), "stopped: the groups with the test name changed")
+		try #require(
+			named.allSatisfy { group in
+				groups[group.id ?? ""] == group.name && group.lists.allSatisfy { lists[$0.id] != nil }
+			},
+			"stopped: a test group has contents that this test does not know"
+		)
+		let found = try readSections().filter { lists[$0.list.id] != nil || TestList.isTestName($0.name) }
+		try #require(Set(found.compactMap(\.id)) == Set(sections.keys), "stopped: the test sections changed")
+		try #require(
+			found.allSatisfy { section in
+				sections[section.id ?? ""].map { $0 == (section.name, section.list.id) } ?? false
+			},
+			"stopped: a test section changed"
+		)
+		var seen: Set<String> = []
+		for row in rows {
+			let members = try shown(row.id)
+			let unknown = members.count { member in
+				!reminders.contains(member.id ?? "") || member.list.id != row.id || member.completed
+					|| !member.subtaskIDs.allSatisfy(reminders.contains)
+			}
+			try #require(unknown == 0, "stopped: a test list has \(unknown) reminders that this test does not know")
+			try #require(row.incompleteCount == members.count, "stopped: the count of a test list differs")
+			seen.formUnion(members.compactMap(\.id))
+		}
+		try #require(seen == reminders, "stopped: a reminder of this test is not in a test list")
+	}
+
+	func requireOutsideUnchanged() throws {
+		let rows = try readLists().filter { lists[$0.id] == nil }
+		let sameLists = TestList.identities(rows) == outside.lists
+		#expect(sameLists, "the lists that existed before the test changed")
+		let sameGroups = try readGroups().filter { groups[$0.id ?? ""] == nil } == outside.groups
+		#expect(sameGroups, "the groups that existed before the test changed")
+		let sameSections = try readSections().filter { sections[$0.id ?? ""] == nil } == outside.sections
+		#expect(sameSections, "the sections that existed before the test changed")
+		let sameContents = try Self.contents(of: rows.map(\.id)) == outside.contents
+		#expect(sameContents, "the reminders of the other lists changed")
+	}
+
+	private func change<Result>(_ kind: String, _ body: () throws -> Result) throws -> Result {
+		try requireOwned()
+		try ledger.intend(kind: kind)
+		let result = try body()
+		try ledger.settle(id: nil, "done")
+		return result
+	}
+
+	private func record(_ id: String, _ outcome: String? = nil) throws {
+		try ledger.record(id: id)
+		if let outcome {
+			try ledger.settle(id: id, outcome)
+		}
+	}
+
+	func createGroup(_ name: String) throws -> String {
+		try requireOwned()
+		try ledger.intend(kind: "group")
+		let result = try liveResult(["groups", "create", name], as: GroupResult.self)
+		let id = try #require(result.group.id)
+		try #require(result.change == "create" && !result.dryRun && result.group.name == name && result.group.lists.isEmpty)
+		try #require(!outside.groups.contains { $0.id == id }, "the create gave a group that existed before")
+		try record(id)
+		groups[id] = name
+		return id
+	}
+
+	func createList(_ name: String, in groupID: String? = nil) throws -> String {
+		try requireOwned()
+		try ledger.intend(kind: "list")
+		let target = groupID.map { ["--group", $0] } ?? []
+		let result = try write(["lists", "create", name] + target)
+		let id = try #require(result.list.id)
+		try #require(result.change == "create" && !result.dryRun && result.list.name == name)
+		try #require(result.list.group?.id == groupID)
+		try #require(!outside.lists.contains { $0.hasPrefix(id) }, "the create gave a list that existed before")
+		try record(id)
+		lists[id] = name
+		return id
+	}
+
+	func createSection(_ name: String, in listID: String) throws -> String {
+		try #require(lists[listID] != nil, "stopped: the list is not a list of this test")
+		try requireOwned()
+		try ledger.intend(kind: "section")
+		let result = try liveResult(["sections", "create", name, "--list", listID], as: SectionResult.self)
+		let id = try #require(result.section.id)
+		try #require(result.change == "create" && !result.dryRun && result.section.name == name)
+		try #require(result.section.list.id == listID)
+		try #require(!outside.sections.contains { $0.id == id }, "the create gave a section that existed before")
+		try record(id)
+		sections[id] = (name, listID)
+		return id
+	}
+
+	func add(_ title: String, _ target: [String]) throws -> ShownReminder {
+		try requireOwned()
+		try ledger.intend(kind: "reminder")
+		let result = try reminderWrite(["add", title] + target)
+		let reminder = try #require(result.reminder)
+		let id = try #require(reminder.id)
+		try #require(result.change == "create" && !result.dryRun && reminder.title == title)
+		try #require(lists[reminder.list.id] != nil && !reminders.contains(id))
+		try record(id, "created")
+		reminders.insert(id)
+		return reminder
+	}
+
+	func move(_ reminderID: String, _ target: [String]) throws -> ReminderResult {
+		try #require(reminders.contains(reminderID), "stopped: the reminder is not a reminder of this test")
+		return try change("move") {
+			let result = try reminderWrite(["move", reminderID] + target)
+			try #require(result.reminder?.id == reminderID && !result.dryRun)
+			return result
+		}
+	}
+
+	func editList(_ id: String, _ arguments: [String], name: String? = nil) throws -> WriteResult {
+		try #require(lists[id] != nil, "stopped: the list is not a list of this test")
+		return try change("edit list") {
+			let run = try liveRun(["lists", "edit", id, "--json"] + arguments)
+			try #require(run.status == 0, "\(run.errorOutput)")
+			let result = try JSONDecoder().decode(EditedList.self, from: Data(run.output.utf8))
+			try #require(result.list.id == id && !result.dryRun)
+			if let name {
+				lists[id] = name
+			}
+			return WriteResult(change: result.change, dryRun: result.dryRun, list: result.list, removedReminderCount: 0)
+		}
+	}
+
+	func renameGroup(_ id: String, to name: String) throws -> GroupResult {
+		try #require(groups[id] != nil, "stopped: the group is not a group of this test")
+		return try change("edit group") {
+			let result = try liveResult(["groups", "edit", id, "--name", name], as: GroupResult.self)
+			try #require(result.group.id == id && result.group.name == name && !result.dryRun)
+			groups[id] = name
+			return result
+		}
+	}
+
+	func renameSection(_ id: String, to name: String) throws -> SectionResult {
+		let section = try #require(sections[id], "stopped: the section is not a section of this test")
+		return try change("edit section") {
+			let result = try liveResult(["sections", "edit", id, "--name", name], as: SectionResult.self)
+			try #require(result.section.id == id && result.section.name == name && !result.dryRun)
+			sections[id] = (name, section.listID)
+			return result
+		}
+	}
+
+	func deleteReminders(_ ids: [String]) throws {
+		try #require(ids.allSatisfy(reminders.contains), "stopped: a reminder is not a reminder of this test")
+		try change("delete reminders") {
+			let result = try reminderWrite(["delete"] + ids)
+			try #require(result.reminders?.compactMap(\.id).allSatisfy(reminders.contains) == true)
+			reminders.subtract(result.reminders?.compactMap(\.id) ?? [])
+		}
+	}
+
+	func deleteSection(_ id: String) throws -> SectionResult {
+		try #require(sections[id] != nil, "stopped: the section is not a section of this test")
+		return try change("delete section") {
+			let result = try liveResult(["sections", "delete", id, "--yes"], as: SectionResult.self)
+			try #require(result.change == "delete" && !result.dryRun && result.section.id == id)
+			sections[id] = nil
+			try ledger.settleCreation(of: id)
+			return result
+		}
+	}
+
+	func deleteGroup(_ id: String) throws -> GroupResult {
+		try #require(groups[id] != nil, "stopped: the group is not a group of this test")
+		return try change("delete group") {
+			let result = try liveResult(["groups", "delete", id, "--yes"], as: GroupResult.self)
+			try #require(result.change == "delete" && !result.dryRun && result.group.id == id)
+			groups[id] = nil
+			try ledger.settleCreation(of: id)
+			return result
+		}
+	}
+
+	private func deleteList(_ id: String) throws {
+		try requireOwned()
+		let preview = try write(["lists", "delete", id, "--dry-run"])
+		try #require(preview.list.id == id && preview.removedReminderCount == 0, "stopped: unknown contents")
+		try change("delete list") {
+			let result = try write(["lists", "delete", id, "--yes"])
+			try #require(result.change == "delete" && !result.dryRun && result.list.id == id)
+			lists[id] = nil
+			for (sectionID, section) in sections where section.listID == id {
+				sections[sectionID] = nil
+				try ledger.settleCreation(of: sectionID)
+			}
+			try ledger.settleCreation(of: id)
+		}
+	}
+
+	func dismantle() throws {
+		try requireOwned()
+		if !reminders.isEmpty {
+			let tops = try lists.keys.sorted().flatMap { try shown($0) }.filter { $0.parentID == nil }.compactMap(\.id)
+			try deleteReminders(tops)
+		}
+		for id in sections.keys.sorted() {
+			_ = try deleteSection(id)
+		}
+		for row in try readLists() where lists[row.id] != nil && row.group != nil {
+			_ = try editList(row.id, ["--no-group"])
+		}
+		for id in groups.keys.sorted() {
+			_ = try deleteGroup(id)
+		}
+		for id in lists.keys.sorted() {
+			try deleteList(id)
+		}
+		try requireOwned()
+		try requireOutsideUnchanged()
+	}
+}
+
+private struct EditedList: Decodable {
+	let change: String
+	let dryRun: Bool
+	let list: WriteResult.List
+}
+
+func remove(_ space: TestSpace) {
+	do {
+		try space.dismantle()
+	} catch {
+		Issue.record(error, "the cleanup of the test objects stopped")
+	}
+}
