@@ -157,6 +157,37 @@ struct SmartFilterDataTests {
 	func readsNoPartOfAFilterThatItCannotEvaluate(text: String) {
 		#expect(ReminderFilter(smartListData: Data(text.utf8)) == nil)
 	}
+
+	@Test(arguments: [
+		#"{"hashtags":{"hashtags":["a"],"extra":["b"]}}"#,
+		#"{"hashtags":{"hashtags":{"include":["a"],"exclude":[],"operation":"and","extra":["b"]}}}"#,
+		#"{"hashtags":{"hashtags":{"include":["a"],"exclude":[],"operation":"xor"}}}"#,
+		#"{"hashtags":{"hashtags":{"include":["a"],"exclude":[],"operation":1}}}"#,
+		#"{"lists":{"include":["AAAAAAAA-1111-4111-8111-111111111111"],"exclude":[],"extra":["b"]}}"#,
+		#"{"flagged":true,"operation":"xor"}"#,
+		#"{"flagged":true,"operation":1}"#,
+		#"{"hashtags":{"hashtags":["a"],"hashtags":["b"]}}"#,
+		#"{"hashtags":{"hashtags":["a"]},"hashtags":{"hashtags":["b"]}}"#,
+		#"{"lists":{"include":["AAAAAAAA-1111-4111-8111-111111111111"],"include":["b"],"exclude":[]}}"#,
+	])
+	func readsNoFilterThatHasAPartItWouldDrop(text: String) {
+		#expect(ReminderFilter(smartListData: Data(text.utf8)) == nil)
+	}
+
+	@Test(arguments: [
+		(#"{"hashtags":{"hashtags":{"include":["a"],"exclude":[],"operation":"or"}},"operation":"or"}"#,
+			ReminderFilter(tags: ["a"])),
+		(#"{"hashtags":{"hashtags":{"include":["a","b"],"exclude":[],"operation":"and"}},"operation":"and"}"#,
+			ReminderFilter(tags: ["a", "b"])),
+		(#"{"hashtags":{"hashtags":{"include":["a"],"exclude":[]}}}"#, ReminderFilter(tags: ["a"])),
+		(#"{"lists":{"include":["AAAAAAAA-1111-4111-8111-111111111111"],"exclude":[]},"operation":"and"}"#,
+			ReminderFilter(listIDs: [work.id])),
+		(#"{"flagged":true,"operation":"or"}"#, ReminderFilter(isFlagged: true)),
+		(#"{"hashtags":{"hashtags":["a:b","c\":d","e\\"]}}"#, ReminderFilter(tags: ["a:b", "c\":d", "e\\"])),
+	])
+	func readsEachFormThatDropsNothing(text: String, filter: ReminderFilter) {
+		#expect(ReminderFilter(smartListData: Data(text.utf8)) == filter)
+	}
 }
 
 struct SmartListReferenceTests {

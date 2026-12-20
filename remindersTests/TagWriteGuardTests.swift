@@ -1,4 +1,15 @@
+import Foundation
 import Testing
+
+private func outsideAsShown(_ filterData: String) throws -> ShownSmartList {
+	let row = SmartList(
+		id: UUID(uuidString: "DDDDDDDD-3333-4111-8111-111111111111")!,
+		name: "Synthetic outside",
+		filter: ReminderFilter(smartListData: Data(filterData.utf8))
+	)
+	let rows = try JSONDecoder().decode([ShownSmartList].self, from: Data(SmartListOutput.json([row]).utf8))
+	return try #require(rows.first)
+}
 
 private let old = "reminderstest-synthetic-old"
 private let new = "reminderstest-synthetic-new"
@@ -56,6 +67,30 @@ struct TagWriteGuardTests {
 	@Test func refusesWhenAnOutsideFilterCannotBeRead() {
 		let unreadable = smartList("C", "Synthetic unreadable", tags: nil)
 
+		expectRefusal(.unreadableFilter, of: delete) { [mine, unreadable] }
+		expectRefusal(.unreadableFilter, of: rename) { [mine, unreadable] }
+	}
+
+	@Test(arguments: [
+		(
+			#"{"hashtags":{"hashtags":{"include":["synthetic"],"exclude":[],"operation":"and"}}}"#,
+			#"{"hashtags":{"hashtags":{"include":["synthetic"],"exclude":[],"operation":"and","extra":["\#(old)"]}}}"#
+		),
+		(
+			#"{"lists":{"include":["AAAAAAAA-1111-4111-8111-111111111111"],"exclude":[]}}"#,
+			#"{"lists":{"include":["AAAAAAAA-1111-4111-8111-111111111111"],"exclude":[],"extra":["\#(old)"]}}"#
+		),
+		(
+			#"{"hashtags":{"hashtags":["synthetic"]}}"#,
+			#"{"hashtags":{"hashtags":["synthetic"],"hashtags":["\#(old)"]}}"#
+		),
+	])
+	func refusesWhenTheDecoderCannotReadEachPartOfAnOutsideFilter(control: String, withHiddenPart: String) throws {
+		let readable = try outsideAsShown(control)
+		let unreadable = try outsideAsShown(withHiddenPart)
+
+		#expect(try writes(delete, with: [mine, readable]) == 1)
+		#expect(try writes(rename, with: [mine, readable]) == 1)
 		expectRefusal(.unreadableFilter, of: delete) { [mine, unreadable] }
 		expectRefusal(.unreadableFilter, of: rename) { [mine, unreadable] }
 	}
