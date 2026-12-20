@@ -12,6 +12,15 @@ struct ResponsibleProcessTests {
 		#expect(!ResponsibleProcess.needsRestart(environment: [key: "41"], parent: 41))
 	}
 
+	@Test func aRestartedToolWhoseParentIsGoneHasLostIt() {
+		let key = ResponsibleProcess.restartedByKey
+
+		#expect(ResponsibleProcess.lostItsParent(environment: [key: "41"], parent: 1))
+		#expect(!ResponsibleProcess.lostItsParent(environment: [:], parent: 1))
+		#expect(!ResponsibleProcess.lostItsParent(environment: [key: "1"], parent: 1))
+		#expect(!ResponsibleProcess.lostItsParent(environment: [key: "41"], parent: 41))
+	}
+
 	@Test func aDisclaimedChildIsResponsibleForItself() throws {
 		let responsibility = try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid"))
 		typealias ResponsiblePID = @convention(c) (pid_t) -> pid_t

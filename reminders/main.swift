@@ -1,8 +1,9 @@
 import ArgumentParser
 import Foundation
 
+let parentWatch: any DispatchSourceProcess
 do {
-	try ResponsibleProcess.restartIfNeeded()
+	parentWatch = try ResponsibleProcess.restartIfNeeded()
 } catch {
 	let failure = CommandFailure(error)
 	printError(failure.text())

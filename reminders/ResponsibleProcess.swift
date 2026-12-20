@@ -13,17 +13,24 @@ enum ProcessOutcome: Equatable {
 enum ResponsibleProcess {
 	static let restartedByKey = "REMINDERS_RESTARTED_BY"
 
-	static func restartIfNeeded() throws {
+	private static var forwardedChild: pid_t = 0
+
+	static func restartIfNeeded() throws -> any DispatchSourceProcess {
 		var environment = ProcessInfo.processInfo.environment
-		guard needsRestart(environment: environment, parent: getppid()) else {
+		let parent = getppid()
+		if lostItsParent(environment: environment, parent: parent) {
+			exit(128 + SIGHUP)
+		}
+		guard needsRestart(environment: environment, parent: parent) else {
 			unsetenv(restartedByKey)
-			return
+			return endWithParent(parent)
 		}
 		guard let path = Bundle.main.executablePath else {
 			throw RestartError(detail: "the path of the tool is unknown")
 		}
 		environment[restartedByKey] = String(getpid())
 		let child = try spawn(path, arguments: CommandLine.arguments, environment: environment)
+		forwardSignals(to: child)
 		switch wait(for: child) {
 		case .exited(let code):
 			exit(code)
@@ -36,6 +43,31 @@ enum ResponsibleProcess {
 
 	static func needsRestart(environment: [String: String], parent: pid_t) -> Bool {
 		environment[restartedByKey] != String(parent)
+	}
+
+	static func lostItsParent(environment: [String: String], parent: pid_t) -> Bool {
+		parent == 1 && environment[restartedByKey] != nil && needsRestart(environment: environment, parent: parent)
+	}
+
+	private static func forwardSignals(to child: pid_t) {
+		forwardedChild = child
+		let ignored = unsafeBitCast(SIG_IGN, to: Int.self)
+		for number in [SIGHUP, SIGINT, SIGQUIT, SIGTERM] {
+			let previous = signal(number) { kill(ResponsibleProcess.forwardedChild, $0) }
+			if unsafeBitCast(previous, to: Int.self) == ignored {
+				signal(number, SIG_IGN)
+			}
+		}
+	}
+
+	private static func endWithParent(_ parent: pid_t) -> any DispatchSourceProcess {
+		let watch = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit, queue: .global())
+		watch.setEventHandler { _exit(128 + SIGHUP) }
+		watch.activate()
+		if getppid() != parent {
+			_exit(128 + SIGHUP)
+		}
+		return watch
 	}
 
 	static func spawn(_ path: String, arguments: [String], environment: [String: String]) throws -> pid_t {
