@@ -85,6 +85,17 @@ struct CommandFailure: Error {
 			exitCode = 1
 			message = "A smart list with this name exists with another filter. Nothing was changed."
 			hint = "reminders smart-lists delete \(smartList.id.uuidString) --dry-run, or use another name."
+		case TemplateReferenceError.notFound(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No template matches '\(reference)'."
+			hint = "Run 'reminders templates' to see each template with its ID."
+		case TemplateReferenceError.ambiguous(let reference, let templates):
+			code = "ambiguous"
+			exitCode = 1
+			let matches = templates.map(\.id.uuidString).joined(separator: ", ")
+			message = "'\(reference)' matches \(templates.count) templates: \(matches)."
+			hint = "Use the full ID of one template, from 'reminders templates'."
 		case TagReferenceError.notFound(let reference):
 			code = "not-found"
 			exitCode = 1
@@ -156,7 +167,7 @@ struct CommandFailure: Error {
 			code = "unconfirmed-change"
 			exitCode = 4
 			message = "Reminders did not confirm the change: \(change.detail)"
-			hint = "Run 'reminders lists', 'reminders groups' or 'reminders show LIST' to see the current state before you run the command again."
+			hint = "Run 'reminders lists', 'reminders groups', 'reminders templates' or 'reminders show LIST' to see the current state before you run the command again."
 		case RemindersAccessError.denied:
 			code = "permission-denied"
 			exitCode = 3

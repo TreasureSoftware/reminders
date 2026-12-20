@@ -28,11 +28,14 @@ struct Reminders: ParsableCommand {
 			  reminders show --flagged --due tomorrow
 			  reminders smart-lists create Errands --tag errand
 			  reminders smart-lists delete Errands --dry-run
+			  reminders templates create Trip --from Packing
+			  reminders lists create Paris --template Trip
+			  reminders templates delete Trip --dry-run
 			  reminders selection
 			""",
 		subcommands: [
 			Lists.self, Show.self, Add.self, Edit.self, Complete.self, Uncomplete.self, Move.self, DeleteReminders.self,
-			Groups.self, Sections.self, Tags.self, SmartLists.self, Selection.self,
+			Groups.self, Sections.self, Tags.self, SmartLists.self, Templates.self, Selection.self,
 		]
 	)
 }

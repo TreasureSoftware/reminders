@@ -36,12 +36,14 @@ struct Lists: ParsableCommand {
 
 		@Argument(help: "The name of the list.") var name: String
 		@Option(help: "The name, ID or URL of the group of the list.") var group: String?
+		@Option(help: "The name or ID of a template. The new list gets its sections and reminders.") var template: String?
 		@Flag(help: "Print the change and make no change.") var dryRun = false
 		@OptionGroup var output: OutputOptions
 
 		func validate() throws {
 			try Lists.requireText(name, of: "list")
 			try group.map { try Lists.requireText($0, of: "group") }
+			try template.map { try Lists.requireText($0, of: "template") }
 		}
 
 		func run() throws {
@@ -49,23 +51,24 @@ struct Lists: ParsableCommand {
 				let store = try connect()
 				let lists = try Lists.read(from: store)
 				let target = try group.map { try ReminderGroup.resolve($0, in: store.groups().map(\.group)) }
+				let source = try template.map { try Template.resolve($0, in: store.templates()) }
 				let matches = lists.filter { $0.name == name }
 				guard matches.count <= 1 else { throw ListReferenceError.ambiguous(name, matches) }
 				if let existing = matches.first {
 					if let target, existing.group?.id != target.id {
 						throw ListPlacementError.inAnotherGroup(existing, target)
 					}
-					try report(.none, existing)
+					try report(.none, existing, from: source)
 				} else if dryRun {
-					try report(.create, nil, in: target)
+					try report(.create, nil, in: target, from: source)
 				} else {
-					try report(.create, create(in: target, store))
+					try report(.create, create(in: target, from: source, store), from: source)
 				}
 			}
 		}
 
-		private func create(in group: ReminderGroup?, _ store: ReminderStore) throws -> ReminderList {
-			let id = try store.createList(named: name, inGroupWithID: group?.id)
+		private func create(in group: ReminderGroup?, from source: Template?, _ store: ReminderStore) throws -> ReminderList {
+			let id = try store.createList(named: name, inGroupWithID: group?.id, from: source)
 			let created = (try? connect().lists())?.first { $0.id == id && $0.name == name && $0.group?.id == group?.id }
 			guard let created else {
 				throw UnconfirmedChange(detail: "a new read does not show the list")
@@ -73,13 +76,20 @@ struct Lists: ParsableCommand {
 			return created
 		}
 
-		private func report(_ kind: ListChange.Kind, _ list: ReminderList?, in group: ReminderGroup? = nil) throws {
-			let change = ListChange(kind: kind, dryRun: dryRun, name: name, list: list, removedReminderCount: 0, group: group)
+		private func report(
+			_ kind: ListChange.Kind,
+			_ list: ReminderList?,
+			in group: ReminderGroup? = nil,
+			from source: Template?
+		) throws {
+			let change = ListChange(
+				kind: kind, dryRun: dryRun, name: name, list: list, removedReminderCount: 0, group: group, template: source
+			)
 			try Lists.emit(change, as: output)
 		}
 	}
 
-	private static func requireText(_ text: String, of kind: String) throws {
+	static func requireText(_ text: String, of kind: String) throws {
 		guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
 			throw ValidationError("The name of a \(kind) needs some text.")
 		}

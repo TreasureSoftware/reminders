@@ -160,6 +160,13 @@ struct PrivateMethod {
 		}
 	}
 
+	func newInstance(passing argument: AnyObject, flag: Bool) throws -> NSObject {
+		typealias Initialize = @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject, ObjCBool) -> UnsafeMutableRawPointer?
+		return try instance { initializer, memory in
+			unsafeBitCast(initializer, to: Initialize.self)(memory, selector, argument, ObjCBool(flag))
+		}
+	}
+
 	func confirm(on target: NSObject) throws {
 		typealias Call = @convention(c) (AnyObject, Selector, AutoreleasingUnsafeMutablePointer<NSError?>) -> ObjCBool
 		let call = unsafeBitCast(try implementation(for: target), to: Call.self)

@@ -26,6 +26,7 @@ enum ListOutput {
 		let dryRun: Bool
 		let list: Row
 		let removedReminderCount: Int
+		let template: [String: String]?
 	}
 
 	static func text(_ lists: [ReminderList]) -> String {
@@ -37,7 +38,8 @@ enum ListOutput {
 	static func text(_ change: ListChange) -> String {
 		let removed = change.kind == .delete ? [String(change.removedReminderCount)] : []
 		let word = change.kind.word(dryRun: change.dryRun)
-		return line([word] + fields(of: change.name, change.list, group: change.group) + removed)
+		let template = change.template.map { [$0.id.uuidString] } ?? []
+		return line([word] + fields(of: change.name, change.list, group: change.group) + removed + template)
 	}
 
 	static func json(_ lists: [ReminderList]) throws -> String {
@@ -50,7 +52,8 @@ enum ListOutput {
 				change: change.kind.rawValue,
 				dryRun: change.dryRun,
 				list: Row(name: change.name, list: change.list, group: change.group),
-				removedReminderCount: change.removedReminderCount
+				removedReminderCount: change.removedReminderCount,
+				template: change.template.map { ["id": $0.id.uuidString, "name": $0.name] }
 			)
 		)
 	}

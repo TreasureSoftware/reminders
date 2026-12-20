@@ -20,6 +20,7 @@ struct ListChange {
 	let list: ReminderList?
 	let removedReminderCount: Int
 	var group: ReminderGroup?
+	var template: Template?
 }
 
 extension CommandFailure {

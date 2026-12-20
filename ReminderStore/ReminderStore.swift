@@ -124,7 +124,7 @@ struct ReminderStore {
 
 	static func unavailableCalls() -> [String] {
 		_ = loadFramework()
-		let calls = Methods.all + FieldMethods.all + TagMethods.all + SmartListMethods.every
+		let calls = Methods.all + FieldMethods.all + TagMethods.all + SmartListMethods.every + TemplateMethods.every
 		return calls.filter { !$0.isAvailable }.map(\.description)
 	}
 
@@ -145,15 +145,23 @@ struct ReminderStore {
 		try reminders(in: storedList(withID: id)).count
 	}
 
-	func createList(named name: String, inGroupWithID groupID: UUID? = nil) throws -> UUID {
+	func createList(named name: String, inGroupWithID groupID: UUID? = nil, from template: Template? = nil) throws -> UUID {
 		let group = try groupID.map(storedList)
 		guard group?.isGroup ?? true else {
 			throw ReminderStoreError(detail: "the group is gone, so nothing was changed")
 		}
-		let account = try group?.account ?? Methods.defaultAccount.fetch(from: store)
+		let source = try template.map(storedTemplate)
+		let account = try group?.account ?? source?.account ?? Methods.defaultAccount.fetch(from: store)
 		let request = try newSaveRequest()
 		let accountChange = try Methods.accountChange.object(from: request, passing: account)
-		let listChange = try Methods.newList.object(from: request, passing: name as NSString, accountChange)
+		let listChange: NSObject
+		if let source {
+			let object = try TemplateMethods.fetch.fetch(from: store, passing: source.objectID)
+			listChange = try TemplateMethods.newList.object(from: request, passing: object, accountChange)
+			try Methods.setListName.send(forwardedBy: listChange, passing: name as NSString)
+		} else {
+			listChange = try Methods.newList.object(from: request, passing: name as NSString, accountChange)
+		}
 		let changed = try storage(of: listChange, by: Methods.changeStorage)
 		let id = try uuid(of: objectID(of: changed))
 		if let group {
