@@ -26,6 +26,7 @@ struct Lists: ParsableCommand {
 		do {
 			try RemindersAccess.requireFullAccess()
 			let lists = try ReminderStore().lists()
+			try ReminderList.requireEveryList(RemindersAccess.listIdentifiers(), in: lists)
 			let output = json ? try ListOutput.json(lists) : ListOutput.text(lists)
 			if !output.isEmpty {
 				print(output)

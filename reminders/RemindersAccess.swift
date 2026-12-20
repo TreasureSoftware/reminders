@@ -21,6 +21,10 @@ enum RemindersAccess {
 		}
 	}
 
+	static func listIdentifiers() -> [String] {
+		EKEventStore().calendars(for: .reminder).map(\.calendarIdentifier)
+	}
+
 	static func require(
 		status: EKAuthorizationStatus,
 		deadline: TimeInterval,

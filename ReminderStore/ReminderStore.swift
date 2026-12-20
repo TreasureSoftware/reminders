@@ -10,11 +10,13 @@ struct ReminderStore {
 		static let listName = PrivateMethod(className: "REMListStorage", name: "name", result: .object)
 		static let listIsGroup = PrivateMethod(className: "REMListStorage", name: "isGroup", result: .boolean)
 		static let listParentID = PrivateMethod(className: "REMListStorage", name: "parentListID", result: .object)
+		static let sublistContext = PrivateMethod(className: "REMList", name: "sublistContext", result: .object)
+		static let sublists = PrivateMethod(className: "REMListSublistContext", name: "fetchListsWithError:", result: .object)
 		static let reminderStorage = PrivateMethod(className: "REMReminder", name: "storage", result: .object)
 		static let reminderIsCompleted = PrivateMethod(className: "REMReminderStorage", name: "isCompleted", result: .boolean)
 		static let uuid = PrivateMethod(className: "REMObjectID", name: "uuid", result: .object)
 
-		static let all = [accounts, lists, reminders, listStorage, listID, listName, listIsGroup, listParentID, reminderStorage, reminderIsCompleted, uuid]
+		static let all = [accounts, lists, reminders, listStorage, listID, listName, listIsGroup, listParentID, sublistContext, sublists, reminderStorage, reminderIsCompleted, uuid]
 	}
 
 	private static let frameworkPath = "/System/Library/PrivateFrameworks/ReminderKit.framework/ReminderKit"
@@ -38,13 +40,22 @@ struct ReminderStore {
 			throw ReminderStoreError(detail: "the accounts have an unknown form")
 		}
 		let containers = try accounts.flatMap { account in
-			try objects(in: Methods.lists.fetch(from: store, passing: account)).map(container)
+			try objects(in: Methods.lists.fetch(from: store, passing: account)).flatMap(containers)
 		}
-		return ReminderList.listing(of: containers)
+		return try ReminderList.listing(of: containers)
 	}
 
 	private static func loadFramework() -> Bool {
 		dlopen(frameworkPath, RTLD_NOW) != nil
+	}
+
+	private func containers(from reminderList: NSObject) throws -> [ListContainer] {
+		let top = try container(from: reminderList)
+		guard top.isGroup else { return [top] }
+		guard let context = try Methods.sublistContext.object(from: reminderList) else {
+			throw ReminderStoreError(detail: "\(Methods.sublistContext.description) gave no result")
+		}
+		return try [top] + objects(in: Methods.sublists.fetch(from: context)).flatMap(containers)
 	}
 
 	private func container(from reminderList: NSObject) throws -> ListContainer {
