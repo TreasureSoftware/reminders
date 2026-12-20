@@ -79,8 +79,12 @@ enum ContainerOutput {
 		groups.map { line(fields(of: $0.group.name, $0)) }.joined(separator: "\n")
 	}
 
+	static func rows(_ groups: [ListGroup]) -> [some Encodable] {
+		groups.map { GroupRow(name: $0.group.name, group: $0) }
+	}
+
 	static func json(_ groups: [ListGroup]) throws -> String {
-		try ListOutput.encoded(groups.map { GroupRow(name: $0.group.name, group: $0) })
+		try ListOutput.encoded(rows(groups))
 	}
 
 	static func text(_ change: GroupChange) -> String {
@@ -105,10 +109,12 @@ enum ContainerOutput {
 			.joined(separator: "\n")
 	}
 
+	static func rows(_ sections: [ReminderSection], in lists: [ReminderList]) throws -> [some Encodable] {
+		try sections.map { SectionRow(name: $0.name, list: try list(of: $0, in: lists), section: $0) }
+	}
+
 	static func json(_ sections: [ReminderSection], in lists: [ReminderList]) throws -> String {
-		try ListOutput.encoded(
-			sections.map { SectionRow(name: $0.name, list: try list(of: $0, in: lists), section: $0) }
-		)
+		try ListOutput.encoded(rows(sections, in: lists))
 	}
 
 	static func text(_ change: SectionChange) -> String {

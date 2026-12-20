@@ -59,8 +59,12 @@ enum SmartListOutput {
 		smartLists.map { line([$0.name, $0.id.uuidString, $0.url, summary($0.filter)]) }.joined(separator: "\n")
 	}
 
+	static func rows(_ smartLists: [SmartList]) -> [some Encodable] {
+		smartLists.map { Row(id: $0.id, name: $0.name, url: $0.url, filter: $0.filter) }
+	}
+
 	static func json(_ smartLists: [SmartList]) throws -> String {
-		try ListOutput.encoded(smartLists.map { Row(id: $0.id, name: $0.name, url: $0.url, filter: $0.filter) })
+		try ListOutput.encoded(rows(smartLists))
 	}
 
 	static func text(_ change: SmartListChange) -> String {

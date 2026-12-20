@@ -42,8 +42,12 @@ enum ListOutput {
 		return line([word] + fields(of: change.name, change.list, group: change.group) + removed + template)
 	}
 
+	static func rows(_ lists: [ReminderList]) -> [some Encodable] {
+		lists.map { Row(name: $0.name, list: $0) }
+	}
+
 	static func json(_ lists: [ReminderList]) throws -> String {
-		try encoded(lists.map { Row(name: $0.name, list: $0) })
+		try encoded(rows(lists))
 	}
 
 	static func json(_ change: ListChange) throws -> String {

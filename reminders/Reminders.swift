@@ -38,11 +38,12 @@ struct Reminders: ParsableCommand {
 			  reminders open Groceries
 			  reminders open 1A2B3C4D --details
 			  reminders open --search milk --print
+			  reminders export --list Groceries
 			""",
 		subcommands: [
 			Lists.self, Show.self, Add.self, Edit.self, Complete.self, Uncomplete.self, Move.self, DeleteReminders.self,
 			Groups.self, Sections.self, Tags.self, SmartLists.self, Templates.self, Attachments.self, Selection.self,
-			Open.self,
+			Open.self, Export.self,
 		]
 	)
 }

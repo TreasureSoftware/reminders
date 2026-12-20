@@ -5,7 +5,7 @@ private func emit(_ change: ReminderChange, by output: ReminderOutput, as option
 	print(options.wantsJSON ? try output.json(change) : try output.text(change))
 }
 
-private func reminderOutput(
+func reminderOutput(
 	showing shown: [Reminder],
 	of reminders: [Reminder],
 	in lists: [ReminderList],

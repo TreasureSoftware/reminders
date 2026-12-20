@@ -150,8 +150,12 @@ struct ReminderOutput {
 		try shown.map { line(try row($0).fields) }.joined(separator: "\n")
 	}
 
+	func rows(_ shown: [Reminder]) throws -> [some Encodable] {
+		try shown.map(row)
+	}
+
 	func json(_ shown: [Reminder]) throws -> String {
-		try encoded(try shown.map(row))
+		try encoded(try rows(shown))
 	}
 
 	func json(_ shown: Reminder) throws -> String {

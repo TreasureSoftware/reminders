@@ -50,8 +50,12 @@ enum TagOutput {
 		tags.map { line([$0.name, $0.id?.uuidString ?? "-", $0.url]) }.joined(separator: "\n")
 	}
 
+	static func rows(_ tags: [Tag]) -> [some Encodable] {
+		tags.map(Row.init)
+	}
+
 	static func json(_ tags: [Tag]) throws -> String {
-		try ListOutput.encoded(tags.map(Row.init))
+		try ListOutput.encoded(rows(tags))
 	}
 
 	static func text(_ change: TagChange) -> String {
