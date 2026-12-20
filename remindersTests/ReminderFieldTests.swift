@@ -369,7 +369,7 @@ struct FieldOutputTests {
 	private let listJSON = #"{"id":"\#(work.id.uuidString)","name":"Work","url":"\#(work.url)"}"#
 
 	private func json(_ reminder: Reminder, completed: Bool = false) -> String {
-		#"{"completed":\#(completed),"due":"2026-12-24T09:05","flagged":true,"id":"\#(reminder.id.uuidString)","#
+		#"{"attachments":[],"completed":\#(completed),"due":"2026-12-24T09:05","flagged":true,"id":"\#(reminder.id.uuidString)","#
 			+ #""link":"https://example.com/a","list":\#(listJSON),"#
 			+ #""location":{"latitude":47.5,"longitude":19,"proximity":"leaving","radius":250,"title":"Office"},"#
 			+ #""notes":"one\ntwo","parentID":null,"priority":"high","repeat":{"custom":false,"frequency":"monthly","interval":2},"#
@@ -401,7 +401,7 @@ struct FieldOutputTests {
 			try output.detail(full) == [
 				"id\t\(full.id.uuidString)", "url\t\(full.url)", "title\tPlan", "status\topen", "list\tWork", "section\t-",
 				"parent\t-", "subtasks\t-", "notes\tone two", "link\thttps://example.com/a", "tags\t-", "priority\thigh", "flagged\tyes",
-				"due\t2026-12-24T09:05", "repeat\tmonthly, every 2", "location\tleaving 47.5,19.0",
+				"due\t2026-12-24T09:05", "repeat\tmonthly, every 2", "location\tleaving 47.5,19.0", "attachment\t-",
 			].joined(separator: "\n")
 		)
 	}

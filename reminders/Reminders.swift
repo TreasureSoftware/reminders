@@ -31,11 +31,14 @@ struct Reminders: ParsableCommand {
 			  reminders templates create Trip --from Packing
 			  reminders lists create Paris --template Trip
 			  reminders templates delete Trip --dry-run
+			  reminders edit 1A2B3C4D --attach receipt.png
+			  reminders attachments save 5E6F7A8B --to Receipts
+			  reminders attachments delete 5E6F7A8B --dry-run
 			  reminders selection
 			""",
 		subcommands: [
 			Lists.self, Show.self, Add.self, Edit.self, Complete.self, Uncomplete.self, Move.self, DeleteReminders.self,
-			Groups.self, Sections.self, Tags.self, SmartLists.self, Templates.self, Selection.self,
+			Groups.self, Sections.self, Tags.self, SmartLists.self, Templates.self, Attachments.self, Selection.self,
 		]
 	)
 }

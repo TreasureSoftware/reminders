@@ -87,6 +87,7 @@ extension ReminderStore {
 		reminder.repeatRule = try repeatRule(storedIn: stored)
 		reminder.location = try alarms(storedIn: stored).lazy.compactMap { try location(of: $0.trigger) }.first
 		reminder.tags = try tagNames(of: object)
+		reminder.attachments = try attachments(of: object)
 	}
 
 	func write(
@@ -114,6 +115,9 @@ extension ReminderStore {
 		}
 		if wanted.link != current.link {
 			try write(link: wanted.link, on: change)
+		}
+		if wanted.attachments != current.attachments {
+			try write(attachments: wanted.attachments, replacing: current.attachments, of: object, on: change)
 		}
 		if wanted.due != current.due {
 			try write(due: wanted.due, replacing: current.due, stored: stored, on: change)

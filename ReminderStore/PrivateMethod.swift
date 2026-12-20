@@ -153,6 +153,18 @@ struct PrivateMethod {
 		return try fetched(call(target, selector, first, second, argument)?.takeUnretainedValue(), error: nil)
 	}
 
+	func object(
+		from target: NSObject,
+		passing first: AnyObject,
+		_ second: AnyObject,
+		width: Int,
+		height: Int
+	) throws -> NSObject {
+		typealias Call = @convention(c) (AnyObject, Selector, AnyObject, AnyObject, Int, Int) -> Unmanaged<AnyObject>?
+		let call = unsafeBitCast(try implementation(for: target), to: Call.self)
+		return try fetched(call(target, selector, first, second, width, height)?.takeUnretainedValue(), error: nil)
+	}
+
 	func newInstance(passing argument: AnyObject, integer: Int) throws -> NSObject {
 		typealias Initialize = @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject, Int) -> UnsafeMutableRawPointer?
 		return try instance { initializer, memory in

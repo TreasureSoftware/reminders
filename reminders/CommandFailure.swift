@@ -163,6 +163,21 @@ struct CommandFailure: Error {
 			exitCode = 1
 			message = "The list '\(ListOutput.singleLine(list.name))' exists and is not in the group '\(ListOutput.singleLine(group.name))'. Nothing was changed."
 			hint = "reminders lists edit \(list.id.uuidString) --group \(group.id.uuidString)"
+		case AttachmentReferenceError.notFound(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No attachment matches '\(reference)'."
+			hint = "Run 'reminders attachments' to see each attachment with its ID and URL."
+		case AttachmentReferenceError.ambiguous(let reference, let ids):
+			code = "ambiguous"
+			exitCode = 1
+			let matches = ids.map(\.uuidString).joined(separator: ", ")
+			message = "'\(reference)' matches \(ids.count) attachments: \(matches)."
+			hint = "Use the full ID or the URL of one attachment, from 'reminders attachments'."
+		case let failure as ImageFileError:
+			self = Self.inputImage(failure)
+		case let failure as AttachmentFileError:
+			self = Self.attachmentFile(failure)
 		case let change as UnconfirmedChange:
 			code = "unconfirmed-change"
 			exitCode = 4
@@ -234,6 +249,89 @@ struct CommandFailure: Error {
 			let detail = (error as? ReminderStoreError)?.detail ?? (error as? RestartError)?.detail ?? error.localizedDescription
 			message = "Reminders failed: \(detail)"
 			hint = "Run the command again. If it fails again, open the Reminders app and check that it shows your lists."
+		}
+	}
+
+	private static func inputImage(_ error: ImageFileError) -> CommandFailure {
+		switch error {
+		case .missing(let path):
+			CommandFailure(
+				code: "not-found",
+				exitCode: 1,
+				message: "No file is at '\(path)', so nothing was changed.",
+				hint: "Give --attach the path of an image file."
+			)
+		case .notAnImage(let path):
+			usage(
+				"'\(path)' is not a whole image file, so nothing was changed.",
+				hint: "Give --attach an image file, such as a PNG or a JPEG."
+			)
+		case .denied(let path):
+			CommandFailure(
+				code: "permission-denied",
+				exitCode: 3,
+				message: "macOS denied the read of '\(path)', so nothing was changed.",
+				hint: "Copy the image to a folder that reminders can read, then run the command again."
+			)
+		case .unreadable(let path):
+			CommandFailure(
+				code: "file-error",
+				exitCode: 4,
+				message: "'\(path)' could not be read, so nothing was changed.",
+				hint: "Check that you can open the file, then run the command again."
+			)
+		}
+	}
+
+	private static func attachmentFile(_ error: AttachmentFileError) -> CommandFailure {
+		switch error {
+		case .readDenied:
+			CommandFailure(
+				code: "attachment-read-denied",
+				exitCode: 3,
+				message: "macOS denied the read of the attachment file, so nothing was saved.",
+				hint: "Open the reminder in Reminders to see the image."
+			)
+		case .unavailable:
+			CommandFailure(
+				code: "attachment-unavailable",
+				exitCode: 4,
+				message: "The attachment file is missing or not whole, so nothing was saved.",
+				hint: "Open the reminder in Reminders, wait until the image shows, then run the command again."
+			)
+		case .folderMissing(let path):
+			CommandFailure(
+				code: "not-found",
+				exitCode: 1,
+				message: "No folder is at '\(path)', so nothing was saved.",
+				hint: "Create the folder, then run the command again."
+			)
+		case .notAFolder(let path):
+			usage(
+				"'\(path)' is a file or a link, not a folder, so nothing was saved.",
+				hint: "Give --to the real path of a folder."
+			)
+		case .exists(let path):
+			CommandFailure(
+				code: "file-exists",
+				exitCode: 1,
+				message: "'\(path)' exists, so nothing was saved.",
+				hint: "Give --to another folder."
+			)
+		case .writeDenied(let path):
+			CommandFailure(
+				code: "permission-denied",
+				exitCode: 3,
+				message: "macOS denied the write of '\(path)', so nothing was saved.",
+				hint: "Give --to a folder that reminders can write."
+			)
+		case .writeFailed(let path):
+			CommandFailure(
+				code: "file-error",
+				exitCode: 4,
+				message: "'\(path)' could not be written, so nothing was saved.",
+				hint: "Check that you can write to the folder and that the disk has space."
+			)
 		}
 	}
 

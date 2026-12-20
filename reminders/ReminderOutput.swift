@@ -19,12 +19,14 @@ struct ReminderOutput {
 		let subtaskIDs: [String]
 
 		private enum Key: String, CodingKey {
-			case completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs, tags, title, url
+			case attachments, completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs
+			case tags, title, url
 			case repeatRule = "repeat"
 		}
 
 		func encode(to encoder: any Encoder) throws {
 			var row = encoder.container(keyedBy: Key.self)
+			try row.encode(values.attachments.map(AttachmentReference.init), forKey: .attachments)
 			try row.encode(values.isCompleted, forKey: .completed)
 			try row.encode(values.due?.text, forKey: .due)
 			try row.encode(values.isFlagged, forKey: .flagged)
@@ -48,6 +50,29 @@ struct ReminderOutput {
 				values.isCompleted ? "done" : "open", values.title, list.name, section?.name ?? "-", parentID?.uuidString ?? "-",
 				reminder?.id.uuidString ?? "-", reminder?.url ?? "-",
 			]
+		}
+	}
+
+	private struct AttachmentReference: Encodable {
+		let id: UUID?
+		let name: String
+		let url: String?
+
+		private enum Key: String, CodingKey {
+			case id, name, url
+		}
+
+		init(_ attachment: Attachment) {
+			id = attachment.id
+			name = attachment.name
+			url = attachment.url
+		}
+
+		func encode(to encoder: any Encoder) throws {
+			var row = encoder.container(keyedBy: Key.self)
+			try row.encode(id, forKey: .id)
+			try row.encode(name, forKey: .name)
+			try row.encode(url, forKey: .url)
 		}
 	}
 
@@ -172,7 +197,7 @@ struct ReminderOutput {
 			rule.frequency.rawValue + (rule.interval == 1 ? "" : ", every \(rule.interval)") + (rule.isCustom ? ", custom" : "")
 		}
 		let location = reminder.location.map { "\($0.proximity.rawValue) \($0.latitude),\($0.longitude)" }
-		return [
+		let fields = [
 			("id", reminder.id.uuidString),
 			("url", reminder.url),
 			("title", reminder.title),
@@ -190,8 +215,10 @@ struct ReminderOutput {
 			("repeat", rule ?? "-"),
 			("location", location ?? "-"),
 		]
-		.map { line([$0.0, $0.1]) }
-		.joined(separator: "\n")
+		let attachments = reminder.attachments.map { ["attachment", $0.id?.uuidString ?? "-", $0.name, $0.url ?? "-"] }
+		return (fields.map { [$0.0, $0.1] } + (attachments.isEmpty ? [["attachment", "-"]] : attachments))
+			.map(line)
+			.joined(separator: "\n")
 	}
 
 	func json(_ change: ReminderChange) throws -> String {

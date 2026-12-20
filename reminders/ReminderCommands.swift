@@ -199,6 +199,8 @@ struct Add: ParsableCommand {
 	@Flag(help: "Print the change and make no change.") var dryRun = false
 	@Option(name: .customLong("tag"), help: "A tag of the reminder. Repeat it for more tags.")
 	var tags: [String] = []
+	@Option(name: .customLong("attach"), help: "An image file to attach. Repeat it for more images.")
+	var attachedFiles: [String] = []
 	@OptionGroup var fields: FieldOptions
 	@OptionGroup var output: OutputOptions
 
@@ -227,6 +229,7 @@ struct Add: ParsableCommand {
 		try output.reporting {
 			var edit = try fields.edit()
 			edit.addedTags = try tagEdit().addedTags
+			edit.images = try attachedFiles.map(ImageFile.init)
 			let store = try connect()
 			let lists = try Lists.read(from: store)
 			let reminders = try store.reminders()
@@ -306,6 +309,8 @@ struct Edit: ParsableCommand {
 	@Flag(help: "Remove the location alert.") var noLocation = false
 	@Option(name: .customLong("add-tag"), help: "Add a tag. Repeat it for more tags.") var addedTags: [String] = []
 	@Option(name: .customLong("remove-tag"), help: "Remove a tag. Repeat it for more tags.") var removedTags: [String] = []
+	@Option(name: .customLong("attach"), help: "Attach an image file. Repeat it for more images.")
+	var attachedFiles: [String] = []
 	@Flag(help: "Print the change and make no change.") var dryRun = false
 	@OptionGroup var output: OutputOptions
 
@@ -313,7 +318,7 @@ struct Edit: ParsableCommand {
 		guard !UsageFailure.isNumberInList(reminder) else {
 			throw ValidationError("edit needs the ID of the reminder, not its number in a list.")
 		}
-		guard try edit() != ReminderEdit() else {
+		guard try edit() != ReminderEdit() || !attachedFiles.isEmpty else {
 			throw ValidationError("edit needs an option that changes a field.")
 		}
 	}
@@ -355,11 +360,12 @@ struct Edit: ParsableCommand {
 
 	func run() throws {
 		try output.reporting {
+			var requested = try edit()
+			requested.images = try attachedFiles.map(ImageFile.init)
 			let store = try connect()
 			let lists = try Lists.read(from: store)
 			let reminders = try store.reminders()
 			let target = try Reminder.resolve(reminder, in: reminders)
-			var requested = try edit()
 			if !requested.addedTags.isEmpty {
 				requested = requested.spellingTags(as: try store.tags(), on: reminders)
 			}

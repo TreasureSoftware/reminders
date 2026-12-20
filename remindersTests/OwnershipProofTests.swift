@@ -17,6 +17,7 @@ private func reminder(
 	repeats: Bool = false
 ) -> ShownReminder {
 	ShownReminder(
+		attachments: [],
 		completed: completed,
 		due: due,
 		flagged: false,

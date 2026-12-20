@@ -177,6 +177,7 @@ struct ReminderEdit: Equatable {
 	var location = FieldChange<LocationAlert>.keep
 	var addedTags: [String] = []
 	var removedTags: [String] = []
+	var images: [ImageFile] = []
 }
 
 enum ReminderEditError: Error, Equatable {

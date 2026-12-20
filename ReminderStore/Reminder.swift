@@ -15,6 +15,7 @@ struct Reminder: Equatable {
 	var repeatRule: RepeatRule? = nil
 	var location: LocationAlert? = nil
 	var tags: [String] = []
+	var attachments: [Attachment] = []
 
 	var url: String { "x-apple-reminderkit://REMCDReminder/\(id.uuidString)" }
 
@@ -38,6 +39,9 @@ struct Reminder: Equatable {
 		if !edit.addedTags.isEmpty || !edit.removedTags.isEmpty {
 			result.tags = Tag.names(tags, removing: edit.removedTags, adding: edit.addedTags)
 		}
+		result.attachments += edit.images.map { image in
+			Attachment(id: nil, name: image.name, size: image.data.count, image: image)
+		}
 		if result.repeatRule != nil, result.due == nil {
 			if case .set = edit.repeatRule {
 				throw ReminderEditError.repeatNeedsDueDate
@@ -52,7 +56,14 @@ struct Reminder: Equatable {
 	func hasTheFields(of other: Reminder) -> Bool {
 		title == other.title && notes == other.notes && link == other.link && priority == other.priority
 			&& isFlagged == other.isFlagged && due == other.due && repeatRule == other.repeatRule && location == other.location
-			&& tags == other.tags
+			&& tags == other.tags && hasTheAttachments(of: other)
+	}
+
+	private func hasTheAttachments(of other: Reminder) -> Bool {
+		let kept = Set(other.attachments.compactMap(\.id))
+		let added = attachments.filter { !($0.id.map(kept.contains) ?? false) }
+		let wanted = other.attachments.filter { $0.id == nil }
+		return kept.isSubset(of: attachments.compactMap(\.id)) && added.map(\.size).sorted() == wanted.map(\.size).sorted()
 	}
 
 	static func outline(of reminders: [Reminder]) -> [Reminder] {

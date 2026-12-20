@@ -72,7 +72,14 @@ struct ShownReminder: Decodable, Equatable {
 		let interval: Int
 	}
 
+	struct Attachment: Decodable, Equatable {
+		let id: String?
+		let name: String
+		let url: String?
+	}
+
 	struct Fields: Equatable {
+		let attachments: [String]
 		let due: String?
 		let flagged: Bool
 		let link: String?
@@ -85,10 +92,12 @@ struct ShownReminder: Decodable, Equatable {
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs, tags, title, url
+		case attachments, completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs
+		case tags, title, url
 		case repeatRule = "repeat"
 	}
 
+	let attachments: [Attachment]
 	let completed: Bool
 	let due: String?
 	let flagged: Bool
@@ -108,6 +117,7 @@ struct ShownReminder: Decodable, Equatable {
 
 	var fields: Fields {
 		Fields(
+			attachments: attachments.map(\.name).sorted(),
 			due: due,
 			flagged: flagged,
 			link: link,

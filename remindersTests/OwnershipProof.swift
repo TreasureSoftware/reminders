@@ -78,7 +78,7 @@ final class WriteGate: Sendable {
 		switch command {
 		case "show", "selection", "help":
 			return false
-		case "lists", "groups", "sections", "tags", "smart-lists", "templates":
+		case "lists", "groups", "sections", "tags", "smart-lists", "templates", "attachments":
 			return arguments.dropFirst().first.map { !$0.hasPrefix("-") } ?? false
 		default:
 			return !command.hasPrefix("-")
@@ -146,7 +146,7 @@ private extension ShownReminder {
 		completed && repeatRule == nil && list == original.list && parentID == original.parentID
 			&& section == original.section && title == original.title && due == original.due && notes == original.notes
 			&& priority == original.priority && flagged == original.flagged && link == original.link
-			&& location == original.location && tags == original.tags
+			&& location == original.location && tags == original.tags && fields.attachments == original.fields.attachments
 	}
 }
 
