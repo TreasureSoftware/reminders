@@ -79,11 +79,12 @@ struct ShownReminder: Decodable, Equatable {
 		let notes: String?
 		let priority: String
 		let repeatRule: Repeat?
+		let tags: [String]
 		let title: String
 	}
 
 	private enum CodingKeys: String, CodingKey {
-		case completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs, title, url
+		case completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs, tags, title, url
 		case repeatRule = "repeat"
 	}
 
@@ -100,6 +101,7 @@ struct ShownReminder: Decodable, Equatable {
 	let repeatRule: Repeat?
 	let section: Section?
 	let subtaskIDs: [String]
+	let tags: [String]
 	let title: String
 	let url: String?
 
@@ -112,6 +114,7 @@ struct ShownReminder: Decodable, Equatable {
 			notes: notes,
 			priority: priority,
 			repeatRule: repeatRule,
+			tags: tags,
 			title: title
 		)
 	}

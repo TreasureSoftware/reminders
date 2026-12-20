@@ -33,6 +33,43 @@ struct SectionResult: Decodable {
 	let section: ShownSection
 }
 
+struct ShownTag: Decodable, Equatable {
+	let id: String?
+	let name: String
+	let url: String
+}
+
+enum TestTag {
+	static let prefix = "reminderstest-"
+	private static let run = String(UUID().uuidString.prefix(8)).lowercased()
+
+	static func name(_ suffix: String) -> String {
+		"\(prefix)\(run)-\(suffix)"
+	}
+
+	static func isTestName(_ name: String) -> Bool {
+		name.lowercased().hasPrefix(prefix)
+	}
+}
+
+func readTags() throws -> [ShownTag] {
+	try liveResult(["tags"])
+}
+
+func tagsSettle(within seconds: Int = 60, _ condition: ([ShownTag]) -> Bool) throws -> Bool {
+	let end = Date(timeIntervalSinceNow: TimeInterval(seconds))
+	while !condition(try readTags()) {
+		guard Date() < end else { return false }
+		Thread.sleep(forTimeInterval: 2)
+	}
+	return true
+}
+
+func requireNoTestTags(within seconds: Int = 0) throws {
+	let clear = try tagsSettle(within: seconds) { tags in !tags.contains { TestTag.isTestName($0.name) } }
+	try #require(clear, "Reminders has a tag with the test prefix")
+}
+
 func readGroups() throws -> [ShownGroup] {
 	try liveResult(["groups"])
 }
@@ -47,6 +84,7 @@ final class TestSpace {
 		let groups: [ShownGroup]
 		let sections: [ShownSection]
 		let contents: [String: ShownList]
+		let tags: [ShownTag]
 	}
 
 	private let ledger: Ledger
@@ -64,8 +102,27 @@ final class TestSpace {
 			lists: identities,
 			groups: try readGroups(),
 			sections: try readSections(),
-			contents: try Self.contents(of: try readLists().map(\.id))
+			contents: try Self.contents(of: try readLists().map(\.id)),
+			tags: try Self.otherTags()
 		)
+	}
+
+	private static func otherTags() throws -> [ShownTag] {
+		try readTags().filter { !TestTag.isTestName($0.name) }
+	}
+
+	private func carriers(of tag: String) throws -> [String] {
+		try #require(TestTag.isTestName(tag), "stopped: the tag is not a tag of this test")
+		let ids = try readLists().flatMap { try shown($0.id) }
+			.filter { member in member.tags.contains { $0.lowercased() == tag.lowercased() } }
+			.compactMap(\.id)
+		try #require(ids.allSatisfy(reminders.contains), "stopped: a reminder that this test does not know has the tag")
+		return ids
+	}
+
+	func changeTag(_ arguments: [String], of names: [String]) throws -> ToolRun {
+		let affected = try Set(names.flatMap { try carriers(of: $0) })
+		return try change(affected.sorted(), ["tags"] + arguments)
 	}
 
 	private static func contents(of listIDs: [String]) throws -> [String: ShownList] {
@@ -121,6 +178,8 @@ final class TestSpace {
 		#expect(sameSections, "the sections that existed before the test changed")
 		let sameContents = try Self.contents(of: rows.map(\.id)) == outside.contents
 		#expect(sameContents, "the reminders of the other lists changed")
+		let sameTags = try Self.otherTags() == outside.tags
+		#expect(sameTags, "the tags that existed before the test changed")
 	}
 
 	private func change<Result>(_ kind: String, _ body: () throws -> Result) throws -> Result {
@@ -339,6 +398,11 @@ final class TestSpace {
 
 	func dismantle() throws {
 		try requireOwned()
+		for name in Set(try members().flatMap(\.tags)).filter(TestTag.isTestName).sorted() {
+			if try !carriers(of: name).isEmpty {
+				_ = try changeTag(["delete", name, "--yes"], of: [name])
+			}
+		}
 		if !reminders.isEmpty {
 			let tops = try lists.keys.sorted().flatMap { try shown($0) }.filter { $0.parentID == nil }.compactMap(\.id)
 			try deleteReminders(tops)
