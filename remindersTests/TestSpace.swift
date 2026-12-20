@@ -219,7 +219,7 @@ final class TestSpace {
 		let after = try members()
 		let generated = after.filter { !reminders.contains($0.id ?? "") }
 		try #require(
-			generated.allSatisfy { new in targets.contains { $0.title == new.title && $0.repeatRule != nil } },
+			generated.allSatisfy { new in new.completed && targets.contains { $0.title == new.title && $0.repeatRule != nil } },
 			"stopped: a test list has a reminder that this write cannot have made"
 		)
 		for id in generated.compactMap(\.id) {
