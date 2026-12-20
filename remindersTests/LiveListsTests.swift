@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["REMINDERS_LIVE_ACCESS"] == "1"))
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["REMINDERS_LIVE_ACCESS"] == "1"), .redactedFailures)
 struct LiveListsTests {
 	@Test func theBuiltToolReadsTheRealListsTheSameWayTwice() throws {
 		let first = try BuiltTool.run(["lists", "--json"], timeLimit: 90)

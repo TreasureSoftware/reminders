@@ -18,6 +18,7 @@ struct StuckTool {
 		defer { posix_spawn_file_actions_destroy(&actions) }
 		posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
 		posix_spawn_file_actions_adddup2(&actions, ends[1], STDOUT_FILENO)
+		posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
 		posix_spawn_file_actions_addclose(&actions, ends[0])
 
 		var attributes: posix_spawnattr_t?
@@ -201,8 +202,22 @@ private struct SuspendedChild {
 	}
 }
 
+private func openFile(of process: pid_t, at descriptor: Int32) -> String? {
+	var info = vnode_fdinfowithpath()
+	let size = Int32(MemoryLayout<vnode_fdinfowithpath>.size)
+	guard proc_pidfdinfo(process, descriptor, PROC_PIDFDVNODEPATHINFO, &info, size) == size else { return nil }
+	return withUnsafeBytes(of: info.pvip.vip_path) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+}
+
 @Suite(.serialized)
 struct ParentInterruptionTests {
+	@Test func theStuckToolWritesNoErrorTextToTheTestLog() throws {
+		let stuck = try StuckTool()
+		defer { stuck.discard() }
+		let silent = [stuck.parent, stuck.child].allSatisfy { openFile(of: $0, at: STDERR_FILENO) == "/dev/null" }
+		#expect(silent)
+	}
+
 	@Test(arguments: [SIGHUP, SIGINT, SIGQUIT, SIGTERM, SIGKILL])
 	func anInterruptedToolLeavesNoChildRunning(number: Int32) throws {
 		let tool = try StuckTool()
