@@ -140,12 +140,29 @@ struct TemplateShape: Equatable {
 	let sections: [String]
 	let items: [Item]
 
-	init(_ list: ShownList) {
+	init(_ list: ShownList) throws {
+		let ids = list.reminders.compactMap(\.id)
 		let open = list.reminders.filter { !$0.completed }
 		let titles = Dictionary(open.map { ($0.id ?? "", $0.title) }, uniquingKeysWith: { first, _ in first })
-		sections = list.sections.map(\.name).sorted()
+		let names = Dictionary(list.sections.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+		guard Set(ids).count == ids.count, Set(open.map(\.title)).count == open.count,
+			names.count == list.sections.count, Set(names.values).count == names.count
+		else { throw OwnershipRefusal.ambiguousFixture }
+		let resolves = open.allSatisfy { member in
+			(member.parentID.map { titles[$0] != nil } ?? true) && (member.section.map { names[$0.id] != nil } ?? true)
+		}
+		guard ids.count == list.reminders.count, list.listsEachSubtaskOnce, resolves else {
+			throw OwnershipRefusal.brokenRelationship
+		}
+		sections = names.values.sorted()
 		items = open
-			.map { Item(fields: $0.fields, section: $0.section?.name, parent: $0.parentID.map { titles[$0] ?? "" }) }
+			.map { member in
+				Item(
+					fields: member.fields,
+					section: member.section.flatMap { names[$0.id] },
+					parent: member.parentID.flatMap { titles[$0] }
+				)
+			}
 			.sorted { $0.fields.title < $1.fields.title }
 	}
 }
@@ -320,12 +337,15 @@ final class TestSpace {
 		try #require(TestList.isTestName(name), "stopped: the name is not a test name")
 		try #require(lists[listID] != nil, "stopped: the list is not a list of this test")
 		try ledger.requireSettledChanges()
-		let source = TemplateShape(try shownList(listID))
+		let source = try templateSource(listID)
 		try ledger.intend(kind: "template")
 		let result = try liveResult(
 			["templates", "create", name, "--from", listID],
 			as: TemplateResult.self,
-			revalidating: requireObjects
+			revalidating: { [self] in
+				try requireObjects()
+				guard try templateSource(listID) == source else { throw OwnershipRefusal.sourceDiffers }
+			}
 		)
 		let id = try #require(result.template.id)
 		try #require(result.change == "create" && !result.dryRun && result.template.name == name && result.listID == listID)
@@ -334,6 +354,15 @@ final class TestSpace {
 		templates[id] = OwnedTemplate(name: name, source: source)
 		try requireObjects()
 		return id
+	}
+
+	private func templateSource(_ listID: String) throws -> TemplateShape {
+		try TemplateSource.shape(
+			of: try shownList(listID),
+			listID: listID,
+			owned: contents,
+			sections: sections.filter { $0.value.listID == listID }.mapValues(\.name)
+		)
 	}
 
 	func deleteTemplate(_ id: String) throws -> TemplateResult {

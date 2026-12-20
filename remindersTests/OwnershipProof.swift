@@ -13,6 +13,35 @@ enum OwnershipRefusal: Error, Equatable {
 	case unreportedCopy
 	case unprovenTemplate
 	case smartListChanged
+	case ambiguousFixture
+	case brokenRelationship
+	case sourceDiffers
+}
+
+enum TemplateSource {
+	static func shape(
+		of read: ShownList,
+		listID: String,
+		owned: [String: ShownReminder],
+		sections: [String: String]
+	) throws -> TemplateShape {
+		let ids = read.reminders.compactMap(\.id)
+		let expected = owned.filter { $0.value.list.id == listID }
+		let names = Dictionary(read.sections.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+		guard ids.count == read.reminders.count, Set(ids).count == ids.count, ids.count == expected.count,
+			read.reminders.allSatisfy({ expected[$0.id ?? ""] == $0 }),
+			read.sections.count == sections.count, names == sections
+		else { throw OwnershipRefusal.sourceDiffers }
+		return try TemplateShape(read)
+	}
+}
+
+extension ShownList {
+	var listsEachSubtaskOnce: Bool {
+		reminders.allSatisfy { parent in
+			parent.subtaskIDs.sorted() == reminders.filter { $0.parentID == parent.id }.compactMap(\.id).sorted()
+		}
+	}
 }
 
 final class WriteGate: Sendable {
@@ -137,13 +166,11 @@ enum CopyProof {
 		else { throw OwnershipRefusal.foreignContent }
 		guard members.union(sections).isDisjoint(with: existing) else { throw OwnershipRefusal.existingObject }
 		let isClosed = made.reminders.allSatisfy { member in
-			let children = made.reminders.filter { $0.parentID == member.id }.compactMap(\.id)
-			return member.list.id == listID && !member.completed && Set(member.subtaskIDs) == Set(children)
-				&& (member.parentID.map(members.contains) ?? true)
+			member.list.id == listID && !member.completed && (member.parentID.map(members.contains) ?? true)
 				&& (member.section.map { sections.contains($0.id) } ?? true)
 		}
-		guard isClosed else { throw OwnershipRefusal.foreignContent }
-		guard TemplateShape(made) == shape else { throw OwnershipRefusal.copyDiffers }
+		guard isClosed, made.listsEachSubtaskOnce else { throw OwnershipRefusal.foreignContent }
+		guard try TemplateShape(made) == shape else { throw OwnershipRefusal.copyDiffers }
 	}
 }
 

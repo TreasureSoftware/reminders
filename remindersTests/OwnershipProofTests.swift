@@ -10,6 +10,7 @@ private func reminder(
 	parent: String? = nil,
 	subtasks: [String] = [],
 	section: String? = nil,
+	sectionName: String = "reminders test section",
 	completed: Bool = false,
 	notes: String? = nil,
 	due: String? = nil,
@@ -27,7 +28,7 @@ private func reminder(
 		parentID: parent,
 		priority: "none",
 		repeatRule: repeats ? weekly : nil,
-		section: section.map { ShownReminder.Section(id: $0, name: "reminders test section", url: "url") },
+		section: section.map { ShownReminder.Section(id: $0, name: sectionName, url: "url") },
 		subtaskIDs: subtasks,
 		tags: [],
 		title: title,
@@ -35,8 +36,8 @@ private func reminder(
 	)
 }
 
-private func section(_ id: String) -> ShownReminder.Section {
-	ShownReminder.Section(id: id, name: "reminders test section", url: "url")
+private func section(_ id: String, _ name: String = "reminders test section") -> ShownReminder.Section {
+	ShownReminder.Section(id: id, name: name, url: "url")
 }
 
 private func members(_ reminders: [ShownReminder]) -> [String: ShownReminder] {
@@ -310,7 +311,8 @@ struct CopyProofTests {
 		existing: Set<String> = ["s1", "s2", "ss"]
 	) throws {
 		let made = ShownList(reminders: reminders, sections: sections)
-		try CopyProof.require(made, again: again ?? made, listID: "new", matches: TemplateShape(source), existing: existing)
+		let shape = try TemplateShape(source)
+		try CopyProof.require(made, again: again ?? made, listID: "new", matches: shape, existing: existing)
 	}
 
 	@Test func acceptsAnExactCopyWithNewIDs() throws {
@@ -345,21 +347,160 @@ struct CopyProofTests {
 	}
 
 	@Test func refusesACopyThatDiffersFromTheSource() {
-		let third = reminder("n3", "reminders test c")
+		let third = reminder("n3", "reminders test d")
 		let edited = reminder("n2", "reminders test c", parent: "n1", notes: "reminders test other")
 
 		#expect(throws: OwnershipRefusal.copyDiffers) { try prove([Self.parent, Self.child, third]) }
 		#expect(throws: OwnershipRefusal.copyDiffers) { try prove([Self.parent, edited]) }
 		#expect(throws: OwnershipRefusal.copyDiffers) {
+			try prove([Self.parent, Self.child], sections: [section("ns"), section("extra", "reminders test other")])
+		}
+	}
+
+	@Test func refusesACopyThatRepeatsATitleOfTheSource() {
+		let third = reminder("n3", "reminders test c")
+
+		#expect(throws: OwnershipRefusal.ambiguousFixture) { try prove([Self.parent, Self.child, third]) }
+	}
+
+	@Test func refusesACopyThatRepeatsASectionName() {
+		#expect(throws: OwnershipRefusal.ambiguousFixture) {
 			try prove([Self.parent, Self.child], sections: [section("ns"), section("extra")])
 		}
 	}
 
+	@Test func refusesACopyThatListsASubtaskTwice() {
+		let twice = reminder("n1", subtasks: ["n2", "n2"], section: "ns")
+
+		#expect(throws: OwnershipRefusal.foreignContent) { try prove([twice, Self.child]) }
+	}
+
 	@Test func deletesNoTemplateBeforeACopyProvedItsContent() throws {
-		var template = OwnedTemplate(name: "reminders test template", source: TemplateShape(source))
+		var template = OwnedTemplate(name: "reminders test template", source: try TemplateShape(source))
 
 		#expect(throws: OwnershipRefusal.unprovenTemplate) { try template.requireProven() }
 		template.isProven = true
 		try template.requireProven()
+	}
+}
+
+struct CopyRelationshipTests {
+	private func list(
+		_ ids: [String],
+		titles: [String] = ["reminders test a", "reminders test b"],
+		names: [String] = ["reminders test one", "reminders test two"],
+		parent: Int = 0,
+		section index: Int = 0,
+		listID: String
+	) -> ShownList {
+		let sections = [section(ids[3], names[0]), section(ids[4], names[1])]
+		return ShownList(
+			reminders: [
+				reminder(
+					ids[0],
+					titles[0],
+					list: listID,
+					subtasks: parent == 0 ? [ids[2]] : [],
+					section: ids[3 + index],
+					sectionName: names[index]
+				),
+				reminder(ids[1], titles[1], list: listID, subtasks: parent == 1 ? [ids[2]] : []),
+				reminder(ids[2], "reminders test c", list: listID, parent: ids[parent]),
+			],
+			sections: sections
+		)
+	}
+
+	private func prove(_ made: ShownList, source: ShownList) throws {
+		let shape = try TemplateShape(source)
+		try CopyProof.require(made, again: made, listID: "new", matches: shape, existing: [])
+	}
+
+	private let copyIDs = ["n1", "n2", "n3", "n4", "n5"]
+	private let sourceIDs = ["s1", "s2", "s3", "s4", "s5"]
+
+	@Test func acceptsTheCopyThatKeepsEachDistinctLink() throws {
+		try prove(list(copyIDs, listID: "new"), source: list(sourceIDs, listID: "source"))
+	}
+
+	@Test func refusesACopyThatMovesALinkToAnotherDistinctObject() {
+		let source = list(sourceIDs, listID: "source")
+
+		#expect(throws: OwnershipRefusal.copyDiffers) { try prove(list(copyIDs, parent: 1, listID: "new"), source: source) }
+		#expect(throws: OwnershipRefusal.copyDiffers) { try prove(list(copyIDs, section: 1, listID: "new"), source: source) }
+	}
+
+	@Test func refusesAChildThatMovedToAParentWithTheSameTitle() {
+		let titles = ["reminders test a", "reminders test a"]
+		let source = list(sourceIDs, titles: titles, listID: "source")
+
+		#expect(throws: OwnershipRefusal.ambiguousFixture) {
+			try prove(list(copyIDs, titles: titles, parent: 1, listID: "new"), source: source)
+		}
+	}
+
+	@Test func refusesAReminderThatMovedToASectionWithTheSameName() {
+		let names = ["reminders test one", "reminders test one"]
+		let source = list(sourceIDs, names: names, listID: "source")
+
+		#expect(throws: OwnershipRefusal.ambiguousFixture) {
+			try prove(list(copyIDs, names: names, section: 1, listID: "new"), source: source)
+		}
+	}
+
+	@Test func refusesASourceWithABrokenLink() {
+		let parent = reminder("p", subtasks: ["c"])
+		let child = reminder("c", "reminders test c", parent: "p")
+		let broken = [
+			[reminder("p", subtasks: ["c", "c"]), child],
+			[reminder("p", subtasks: ["c", "gone"]), child],
+			[reminder("p"), child],
+			[child],
+			[reminder("p", section: "gone")],
+		]
+
+		for reminders in broken {
+			#expect(throws: OwnershipRefusal.brokenRelationship) { try TemplateShape(ShownList(reminders: reminders, sections: [])) }
+		}
+		#expect(throws: OwnershipRefusal.ambiguousFixture) {
+			try TemplateShape(ShownList(reminders: [parent, child, parent], sections: []))
+		}
+	}
+}
+
+struct TemplateSourceTests {
+	private let parent = reminder("p", list: "source", subtasks: ["c"], section: "ss")
+	private let child = reminder("c", "reminders test c", list: "source", parent: "p")
+	private let elsewhere = reminder("x", "reminders test x", list: "other")
+
+	private func shape(
+		_ reminders: [ShownReminder],
+		sections: [ShownReminder.Section] = [section("ss")]
+	) throws -> TemplateShape {
+		try TemplateSource.shape(
+			of: ShownList(reminders: reminders, sections: sections),
+			listID: "source",
+			owned: members([parent, child, elsewhere]),
+			sections: ["ss": "reminders test section"]
+		)
+	}
+
+	@Test func takesTheShapeOfAReadThatMatchesTheOwnedList() throws {
+		let read = ShownList(reminders: [parent, child], sections: [section("ss")])
+
+		#expect(try shape([parent, child]) == TemplateShape(read))
+	}
+
+	@Test func refusesAReadThatDiffersFromTheOwnedList() {
+		let edited = reminder("c", "reminders test c", list: "source", parent: "p", notes: "reminders test other")
+		let extra = reminder("e", "reminders test e", list: "source")
+
+		for reminders in [[parent, edited], [parent], [parent, child, extra], [parent, child, child]] {
+			#expect(throws: OwnershipRefusal.sourceDiffers) { try shape(reminders) }
+		}
+		let others = [[], [section("ss", "reminders test other")], [section("ss"), section("extra", "reminders test other")]]
+		for sections in others {
+			#expect(throws: OwnershipRefusal.sourceDiffers) { try shape([parent, child], sections: sections) }
+		}
 	}
 }

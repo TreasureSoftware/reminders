@@ -62,7 +62,7 @@ extension LiveListsTests {
 
 		let copy = try space.createList(copyName, from: template)
 		let made = try shownList(copy)
-		#expect(TemplateShape(made) == TemplateShape(snapshot))
+		#expect(try TemplateShape(made) == TemplateShape(snapshot))
 		#expect(made.reminders.count == 3)
 		#expect(ids(of: made).isDisjoint(with: ids(of: snapshot)))
 		#expect(try shownList(source) == edited)
@@ -99,7 +99,7 @@ extension LiveListsTests {
 		let template = try space.createTemplate(templateName, from: source)
 
 		let copy = try space.createList(copyName, from: template, in: group)
-		#expect(TemplateShape(try shownList(copy)) == TemplateShape(snapshot))
+		#expect(try TemplateShape(shownList(copy)) == TemplateShape(snapshot))
 		#expect(try readLists().first { $0.id == copy }?.group?.id == group)
 		let again = try space.resultWithoutChange(["lists", "create", copyName, "--template", template], as: WriteResult.self)
 		#expect(again.change == "none" && again.list.id == copy)
