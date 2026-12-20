@@ -59,7 +59,7 @@ extension CommandFailure {
 		)
 	}
 
-	private static func confirmationRequired(command: String, effect: String, asJSON: Bool) -> CommandFailure {
+	static func confirmationRequired(command: String, effect: String, asJSON: Bool) -> CommandFailure {
 		let format = asJSON ? " --json" : ""
 		return CommandFailure(
 			code: "confirmation-required",

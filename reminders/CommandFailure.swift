@@ -44,8 +44,8 @@ struct CommandFailure: Error {
 		case ReminderReferenceError.noListOrReminder(let reference):
 			code = "not-found"
 			exitCode = 1
-			message = "No list or reminder matches '\(reference)'."
-			hint = "Run 'reminders lists' to see each list, and 'reminders show LIST' to see each reminder."
+			message = "No list, smart list or reminder matches '\(reference)'."
+			hint = "Run 'reminders lists' or 'reminders smart-lists' to see each one, and 'reminders show LIST' to see each reminder."
 		case ReminderReferenceError.ambiguous(let reference, let reminders):
 			code = "ambiguous"
 			exitCode = 1
@@ -56,8 +56,35 @@ struct CommandFailure: Error {
 			code = "ambiguous"
 			exitCode = 1
 			let matches = ids.map(\.uuidString).joined(separator: ", ")
-			message = "'\(reference)' matches a list and a reminder, or more: \(matches)."
+			message = "'\(reference)' matches more than one list, smart list or reminder: \(matches)."
 			hint = "Use the full ID or the URL of one of them."
+		case ReminderReferenceError.ambiguousWithBuiltIn(let reference, let builtIn, let ids):
+			code = "ambiguous"
+			exitCode = 1
+			let matches = ids.map(\.uuidString).joined(separator: ", ")
+			message = "'\(reference)' is a built-in list and also matches: \(matches)."
+			hint = "Use \(builtIn.url) for the built-in list, or the full ID of the other one."
+		case SmartListReferenceError.notFound(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No smart list matches '\(reference)'."
+			hint = "Run 'reminders smart-lists' to see each smart list with its ID and URL."
+		case SmartListReferenceError.ambiguous(let reference, let smartLists):
+			code = "ambiguous"
+			exitCode = 1
+			let matches = smartLists.map(\.id.uuidString).joined(separator: ", ")
+			message = "'\(reference)' matches \(smartLists.count) smart lists: \(matches)."
+			hint = "Use the full ID or the URL of one smart list, from 'reminders smart-lists'."
+		case SmartListError.unreadableFilter(let smartList):
+			code = "unsupported-filter"
+			exitCode = 4
+			message = "reminders cannot read a filter of the smart list '\(ListOutput.singleLine(smartList.name))'."
+			hint = "Open it in Reminders: \(smartList.url)"
+		case SmartListError.nameTaken(let smartList):
+			code = "usage"
+			exitCode = 1
+			message = "A smart list with this name exists with another filter. Nothing was changed."
+			hint = "reminders smart-lists delete \(smartList.id.uuidString) --dry-run, or use another name."
 		case TagReferenceError.notFound(let reference):
 			code = "not-found"
 			exitCode = 1

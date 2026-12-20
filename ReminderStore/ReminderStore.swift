@@ -124,7 +124,8 @@ struct ReminderStore {
 
 	static func unavailableCalls() -> [String] {
 		_ = loadFramework()
-		return (Methods.all + FieldMethods.all + TagMethods.all).filter { !$0.isAvailable }.map(\.description)
+		let calls = Methods.all + FieldMethods.all + TagMethods.all + SmartListMethods.every
+		return calls.filter { !$0.isAvailable }.map(\.description)
 	}
 
 	func lists() throws -> [ReminderList] {

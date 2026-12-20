@@ -112,23 +112,36 @@ enum ReminderReferenceError: Error, Equatable {
 	case ambiguous(String, [Reminder])
 	case noListOrReminder(String)
 	case ambiguousListOrReminder(String, [UUID])
+	case ambiguousWithBuiltIn(String, BuiltInList, [UUID])
 }
 
 enum ShowTarget: Equatable {
 	case list(ReminderList)
 	case reminder(Reminder)
+	case smartList(SmartList)
+	case builtIn(BuiltInList)
 
-	static func resolve(_ reference: String, lists: [ReminderList], reminders: [Reminder]) throws -> ShowTarget {
+	static func resolve(
+		_ reference: String,
+		lists: [ReminderList],
+		smartLists: [SmartList] = [],
+		reminders: [Reminder]
+	) throws -> ShowTarget {
 		let matchingLists = ReminderList.matches(of: reference, in: lists)
+		let matchingSmartLists = SmartList.matches(of: reference, in: smartLists)
 		let matchingReminders = Reminder.matches(of: reference, in: reminders)
-		let targets = matchingLists.map(ShowTarget.list) + matchingReminders.map(ShowTarget.reminder)
-		guard let target = targets.first else { throw ReminderReferenceError.noListOrReminder(reference) }
-		guard targets.count == 1 else {
-			throw ReminderReferenceError.ambiguousListOrReminder(
-				reference,
-				matchingLists.map(\.id) + matchingReminders.map(\.id)
-			)
+		let targets = matchingLists.map(ShowTarget.list) + matchingSmartLists.map(ShowTarget.smartList)
+			+ matchingReminders.map(ShowTarget.reminder)
+		let ids = matchingLists.map(\.id) + matchingSmartLists.map(\.id) + matchingReminders.map(\.id)
+		if let builtIn = BuiltInList(rawValue: reference) {
+			guard ids.isEmpty else { throw ReminderReferenceError.ambiguousWithBuiltIn(reference, builtIn, ids) }
+			return .builtIn(builtIn)
 		}
+		if let builtIn = BuiltInList.at(reference) {
+			return .builtIn(builtIn)
+		}
+		guard let target = targets.first else { throw ReminderReferenceError.noListOrReminder(reference) }
+		guard targets.count == 1 else { throw ReminderReferenceError.ambiguousListOrReminder(reference, ids) }
 		return target
 	}
 }

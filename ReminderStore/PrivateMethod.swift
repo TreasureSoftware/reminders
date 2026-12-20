@@ -27,12 +27,20 @@ struct PrivateMethod {
 	let className: String
 	let name: String
 	let result: Result
+	var isOfClass = false
 
 	var description: String { "\(className) \(name)" }
 
 	var isAvailable: Bool {
-		guard let type = NSClassFromString(className) else { return false }
-		return method(of: type) != nil
+		guard let type = NSClassFromString(className), let owner = isOfClass ? object_getClass(type) : type else { return false }
+		return method(of: owner) != nil
+	}
+
+	func objectOfClass() throws -> NSObject {
+		guard let target = NSClassFromString(className) as AnyObject as? NSObject else {
+			throw ReminderStoreError(detail: "this version of macOS does not have \(description)")
+		}
+		return try fetched(object(from: target), error: nil)
 	}
 
 	func object(from target: NSObject) throws -> NSObject? {
@@ -89,6 +97,12 @@ struct PrivateMethod {
 		typealias Call = @convention(c) (AnyObject, Selector, AnyObject, AnyObject) -> Unmanaged<AnyObject>?
 		let call = unsafeBitCast(try implementation(for: target), to: Call.self)
 		return try fetched(call(target, selector, first, second)?.takeUnretainedValue(), error: nil)
+	}
+
+	func object(from target: NSObject, passing first: AnyObject, _ second: AnyObject, _ third: AnyObject) throws -> NSObject {
+		typealias Call = @convention(c) (AnyObject, Selector, AnyObject, AnyObject, AnyObject) -> Unmanaged<AnyObject>?
+		let call = unsafeBitCast(try implementation(for: target), to: Call.self)
+		return try fetched(call(target, selector, first, second, third)?.takeUnretainedValue(), error: nil)
 	}
 
 	func send(to target: NSObject) throws {

@@ -181,9 +181,9 @@ struct ReminderTests {
 		#expect([missing, neither, many, mixed].map(\.exitCode) == [1, 1, 1, 1])
 		#expect([missing, neither, many, mixed].map(\.code) == ["not-found", "not-found", "ambiguous", "ambiguous"])
 		#expect(missing.message == "No reminder matches 'Nope'.")
-		#expect(neither.message == "No list or reminder matches 'Nope'.")
+		#expect(neither.message == "No list, smart list or reminder matches 'Nope'.")
 		#expect(many.message == "'11111111' matches 2 reminders: \(parent.id.uuidString), \(child.id.uuidString).")
-		#expect(mixed.message == "'x' matches a list and a reminder, or more: \(work.id.uuidString), \(child.id.uuidString).")
+		#expect(mixed.message == "'x' matches more than one list, smart list or reminder: \(work.id.uuidString), \(child.id.uuidString).")
 	}
 
 	@Test func saysWhyAParentCannotTakeASubtask() {

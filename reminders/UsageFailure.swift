@@ -147,7 +147,10 @@ enum UsageFailure {
 	}
 
 	private static func nearest(to word: String, in candidates: [String]) -> String {
-		candidates.min { (distance(word, $0), $0) < (distance(word, $1), $1) } ?? "--help"
+		if let last = word.split(separator: "-").last.map(String.init), candidates.contains(last) {
+			return last
+		}
+		return candidates.min { (distance(word, $0), $0) < (distance(word, $1), $1) } ?? "--help"
 	}
 
 	private static func distance(_ first: String, _ second: String) -> Int {

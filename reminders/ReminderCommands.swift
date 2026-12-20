@@ -22,20 +22,34 @@ private func reminderOutput(
 
 struct Show: ParsableCommand {
 	static let configuration = CommandConfiguration(
-		abstract: "Print the reminders of a list, the reminders with a tag, or one reminder."
+		abstract: "Print the reminders of a view or of filters, or one reminder.",
+		discussion: """
+			A view is a list, a custom smart list or a built-in list: today, scheduled, flagged, all or completed. \
+			The filters --list, --section, --tag, --flagged and --due narrow a view, or all lists when no view is named.
+			"""
 	)
 
-	@Argument(help: "The name, ID or URL of a list, or the ID or URL of a reminder.") var reference: String?
+	@Argument(help: "The name, ID or URL of a view, or the ID or URL of a reminder.") var reference: String?
+	@Option(help: "Print the reminders of this list, by name, ID or URL.") var list: String?
+	@Option(help: "Print the reminders of this section, by name, ID or URL.") var section: String?
 	@Option(name: .customLong("tag"), help: "Print the reminders that have this tag. Repeat it to need each tag.")
 	var tags: [String] = []
+	@Flag(help: "Print the flagged reminders.") var flagged = false
+	@Option(help: "Print the reminders due on this day: YYYY-MM-DD, today or tomorrow. A time needs that time.")
+	var due: String?
 	@Flag(help: "Print the completed reminders also.") var completed = false
 	@OptionGroup var output: OutputOptions
 
+	private var hasFilter: Bool {
+		list != nil || section != nil || !tags.isEmpty || flagged || due != nil
+	}
+
 	func validate() throws {
-		guard reference != nil || !tags.isEmpty else {
-			throw ValidationError("show needs a list, a reminder or --tag.")
+		guard reference != nil || hasFilter else {
+			throw ValidationError("show needs a view, a reminder or a filter such as --tag or --due.")
 		}
 		try requireTagNames(tags)
+		_ = try dueFilter()
 	}
 
 	func run() throws {
@@ -43,32 +57,91 @@ struct Show: ParsableCommand {
 			let store = try connect()
 			let lists = try Lists.read(from: store)
 			let reminders = try store.reminders()
-			let names = try tags.isEmpty ? [] : requestedTags(from: store)
-			let matching = reminders.filter { (completed || !$0.isCompleted) && $0.carries(names) }
-			guard let reference else {
-				let members = lists.flatMap { list in Reminder.outline(of: matching.filter { $0.listID == list.id }) }
-				let shown = try reminderOutput(showing: members, of: reminders, in: lists, from: store)
-				try emit([ListSectionLayout.Part(section: nil, reminders: members)], by: shown)
-				return
+			let target = try reference.map { reference in
+				try ShowTarget.resolve(reference, lists: lists, smartLists: store.smartLists(), reminders: reminders)
 			}
-			switch try ShowTarget.resolve(reference, lists: lists, reminders: reminders) {
-			case .list(let list):
-				let members = matching.filter { $0.listID == list.id }
-				let shown = try reminderOutput(showing: members, of: reminders, in: lists, from: store)
-				let parts = ListSectionLayout.parts(
-					of: members,
-					sections: shown.sections.filter { $0.listID == list.id },
-					sectionIDs: shown.sectionIDs
-				)
-				try emit(parts, by: shown)
-			case .reminder(let reminder):
-				guard tags.isEmpty else {
-					throw CommandFailure.usage("--tag filters many reminders, not one.", hint: "reminders show --tag TAG")
+			if case .reminder(let reminder) = target {
+				guard !hasFilter else {
+					throw CommandFailure.usage("A filter narrows many reminders, not one.", hint: "reminders show \(reminder.id.uuidString)")
 				}
 				let shown = try reminderOutput(showing: [reminder], of: reminders, in: lists, from: store)
 				print(output.wantsJSON ? try shown.json(reminder) : try shown.detail(reminder))
+				return
 			}
+			try show(target, among: reminders, in: lists, store)
 		}
+	}
+
+	private func dueFilter() throws -> DueFilter? {
+		try due.map { text in
+			guard let day = DueFilter(text, now: Date(), calendar: .ofTheMac) else {
+				throw ValidationError("'\(text)' is not a date. Use YYYY-MM-DD, YYYY-MM-DDTHH:MM, today or tomorrow.")
+			}
+			return day
+		}
+	}
+
+	private func show(_ target: ShowTarget?, among reminders: [Reminder], in lists: [ReminderList], _ store: ReminderStore) throws {
+		let named = try list.map { try ReminderList.resolve($0, in: lists) }
+		var filter = ReminderFilter(isFlagged: flagged, due: try dueFilter(), listIDs: named.map { [$0.id] } ?? [])
+		filter.tags = try tags.isEmpty ? [] : requestedTags(from: store)
+		let now = Date()
+		guard let today = DueDate("today", now: now, calendar: .ofTheMac) else {
+			throw ReminderStoreError(detail: "the date of today is unknown")
+		}
+		let visible = reminders.filter { filter.matches($0, today: today) && (completed || !$0.isCompleted) }
+		let members: [Reminder]
+		var view = named
+		switch target {
+		case .list(let list):
+			view = list
+			members = visible.filter { $0.listID == list.id }
+		case .smartList(let smartList):
+			guard let saved = smartList.filter else { throw SmartListError.unreadableFilter(smartList) }
+			members = visible.filter { saved.matches($0, today: today) }
+		case .builtIn(let builtIn):
+			members = reminders.filter {
+				filter.matches($0, today: today) && builtIn.holds($0, today: today, completed: completed)
+			}
+		case .reminder, nil:
+			members = visible
+		}
+		try show(members, asList: view, among: reminders, in: lists, store)
+	}
+
+	private func show(
+		_ members: [Reminder],
+		asList view: ReminderList?,
+		among reminders: [Reminder],
+		in lists: [ReminderList],
+		_ store: ReminderStore
+	) throws {
+		let members = try section.map { try inSection($0, of: view, members, in: lists, store) } ?? members
+		let ordered = lists.flatMap { list in Reminder.outline(of: members.filter { $0.listID == list.id }) }
+		let shown = try reminderOutput(showing: ordered, of: reminders, in: lists, from: store)
+		guard let view else {
+			try emit([ListSectionLayout.Part(section: nil, reminders: ordered)], by: shown)
+			return
+		}
+		let parts = ListSectionLayout.parts(
+			of: ordered,
+			sections: shown.sections.filter { $0.listID == view.id },
+			sectionIDs: shown.sectionIDs
+		)
+		try emit(parts, by: shown)
+	}
+
+	private func inSection(
+		_ reference: String,
+		of view: ReminderList?,
+		_ members: [Reminder],
+		in lists: [ReminderList],
+		_ store: ReminderStore
+	) throws -> [Reminder] {
+		let sections = try store.sections()
+		let wanted = try ReminderSection.resolve(reference, in: view, sections: sections, lists: lists)
+		let sectionIDs = try store.sectionIDs(of: members, in: sections)
+		return members.filter { sectionIDs[$0.id] == wanted.id }
 	}
 
 	private func requestedTags(from store: ReminderStore) throws -> [String] {
