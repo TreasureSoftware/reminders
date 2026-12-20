@@ -174,27 +174,67 @@ enum CopyProof {
 	}
 }
 
+enum TagOperation {
+	case rename(old: String, new: String)
+	case delete(String)
+
+	init?(_ arguments: [String]) {
+		guard arguments.first == "tags" else { return nil }
+		let names = arguments.dropFirst(2).filter { !$0.hasPrefix("-") }.compactMap(Tag.name).map(Tag.canonical)
+		switch (arguments.dropFirst().first, names.count) {
+		case ("rename", 2): self = .rename(old: names[0], new: names[1])
+		case ("delete", 1): self = .delete(names[0])
+		default: return nil
+		}
+	}
+
+	func allows(_ tags: [String], after known: [String]) -> Bool {
+		if tags.sorted() == known.sorted() {
+			return true
+		}
+		switch self {
+		case let .rename(old, new):
+			guard known.contains(where: { Tag.canonical($0) == old }) else { return false }
+			let followed = known.map { Tag.canonical($0) == old ? new : $0 }
+			let isMerge = old != new && known.contains { Tag.canonical($0) == new }
+			let candidates = isMerge ? [followed, known.filter { Tag.canonical($0) != old }] : [followed]
+			let spelled = { (names: [String]) in names.map { Tag.canonical($0) == new ? new : $0 }.sorted() }
+			return candidates.contains { spelled($0) == spelled(tags) }
+		case let .delete(name):
+			return tags.sorted() == known.filter { Tag.canonical($0) != name }.sorted()
+		}
+	}
+}
+
 enum OwnedSmartLists {
+	static func update(
+		_ expected: inout [String: ShownSmartList],
+		after arguments: [String],
+		gate: WriteGate,
+		read: () throws -> [ShownSmartList]
+	) throws {
+		do {
+			expected = try accept(try read(), follows: expected, after: TagOperation(arguments))
+		} catch {
+			gate.stop()
+			throw error
+		}
+	}
+
 	static func accept(
 		_ now: [ShownSmartList],
 		follows expected: [String: ShownSmartList],
-		rewriting tags: Set<String> = []
+		after operation: TagOperation? = nil
 	) throws -> [String: ShownSmartList] {
 		guard now.count == expected.count, Set(now.map(\.id)) == Set(expected.keys) else {
 			throw OwnershipRefusal.smartListChanged
 		}
-		let rewritten = Set(tags.map(Tag.canonical))
 		let isAccepted = now.allSatisfy { row in
-			guard let known = expected[row.id] else { return false }
-			if row == known {
-				return true
-			}
-			let namesRewritten = known.filter?.tags.contains { rewritten.contains(Tag.canonical($0)) } == true
-			let restIsKept = row.filter.map { filter in
-				filter.due == known.filter?.due && filter.flagged == known.filter?.flagged
-					&& filter.listIDs == known.filter?.listIDs
-			} ?? true
-			return namesRewritten && restIsKept && row.name == known.name && row.url == known.url
+			guard let known = expected[row.id], let filter = row.filter, let before = known.filter else { return false }
+			guard row.name == known.name, row.url == known.url, filter.due == before.due, filter.flagged == before.flagged,
+				filter.listIDs == before.listIDs
+			else { return false }
+			return filter.tags == before.tags || operation?.allows(filter.tags, after: before.tags) == true
 		}
 		guard isAccepted else { throw OwnershipRefusal.smartListChanged }
 		return Dictionary(uniqueKeysWithValues: now.map { ($0.id, $0) })

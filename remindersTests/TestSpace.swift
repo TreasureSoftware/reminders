@@ -437,7 +437,8 @@ final class TestSpace {
 		)
 		try record(id)
 		let url = try #require(result.smartList.url)
-		smartLists[id] = ShownSmartList(filter: result.smartList.filter, id: id, name: name, url: url)
+		let filter = try #require(result.smartList.filter, "stopped: the new smart list has no readable filter")
+		smartLists[id] = ShownSmartList(filter: filter, id: id, name: name, url: url)
 		try requireObjects()
 		return id
 	}
@@ -612,8 +613,9 @@ final class TestSpace {
 				try record(id, "created")
 			}
 			if arguments.first == "tags" {
-				let rows = try readSmartLists().filter { TestList.isTestName($0.name) }
-				smartLists = try OwnedSmartLists.accept(rows, follows: smartLists, rewriting: Set(arguments.dropFirst()))
+				try OwnedSmartLists.update(&smartLists, after: arguments, gate: .live) {
+					try readSmartLists().filter { TestList.isTestName($0.name) }
+				}
 			}
 		} else {
 			try #require(run.status == 0 || run.status == 1 || run.status == 2, "stopped: the write ended in an unknown state")

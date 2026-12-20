@@ -249,46 +249,151 @@ struct CompletedCopyTests {
 	}
 }
 
-private func smartList(_ id: String, _ tags: [String]?, name: String = "reminders test", due: String? = nil) -> ShownSmartList {
-	let filter = tags.map { ShownSmartList.Filter(due: due, flagged: false, listIDs: [], tags: $0) }
-	return ShownSmartList(filter: filter, id: id, name: name, url: "url")
+private func smartList(
+	_ id: String,
+	_ tags: [String]?,
+	name: String = "reminders test",
+	due: String? = nil,
+	flagged: Bool = false,
+	listIDs: [String] = ["l"],
+	url: String = "url"
+) -> ShownSmartList {
+	let filter = tags.map { ShownSmartList.Filter(due: due, flagged: flagged, listIDs: listIDs, tags: $0) }
+	return ShownSmartList(filter: filter, id: id, name: name, url: url)
 }
 
+private let old = "reminderstest-old"
+private let new = "reminderstest-new"
+private let kept = "reminderstest-kept"
+private let renameTag = ["tags", "rename", old, new]
+private let deleteTag = ["tags", "delete", old, "--yes"]
+
 struct OwnedSmartListTests {
-	private let expected = ["a": smartList("a", ["reminderstest-old"]), "b": smartList("b", ["reminderstest-other"])]
+	private let expected = ["a": smartList("a", [old, kept]), "b": smartList("b", ["reminderstest-other"])]
 	private let other = smartList("b", ["reminderstest-other"])
 
-	private func accept(_ rows: [ShownSmartList], rewriting: Set<String> = []) throws -> [String: ShownSmartList] {
-		try OwnedSmartLists.accept(rows, follows: expected, rewriting: rewriting)
+	private func assertAccepts(_ changed: ShownSmartList, after arguments: [String], from known: [String] = [old, kept]) throws {
+		var baseline = ["a": smartList("a", known), "b": other]
+		let gate = WriteGate()
+
+		try OwnedSmartLists.update(&baseline, after: arguments, gate: gate) { [changed, other] }
+
+		#expect(baseline == ["a": changed, "b": other])
+		#expect(!gate.isStopped)
 	}
 
-	@Test func acceptsTheSameSmartLists() throws {
-		#expect(try accept([other, smartList("a", ["reminderstest-old"])]) == expected)
+	private func assertRefuses(_ rows: [ShownSmartList], after arguments: [String], from known: [String]? = [old, kept]) {
+		let before = ["a": smartList("a", known), "b": other]
+		var baseline = before
+		let gate = WriteGate()
+
+		#expect(throws: OwnershipRefusal.smartListChanged, "\(arguments) \(rows)") {
+			try OwnedSmartLists.update(&baseline, after: arguments, gate: gate) { rows }
+		}
+		#expect(baseline == before)
+		#expect(gate.isStopped)
 	}
 
-	@Test func acceptsANewTagOnlyOnTheSmartListThatNamesTheRewrittenTag() throws {
-		for rewritten in [smartList("a", ["reminderstest-new"]), smartList("a", []), smartList("a", nil)] {
-			#expect(try accept([rewritten, other], rewriting: ["Reminderstest-Old"])["a"] == rewritten)
+	@Test func acceptsAFilterThatARenameKeptOrFollowed() throws {
+		for tags in [[old, kept], [new, kept], [kept, new], ["Reminderstest-New", kept]] {
+			try assertAccepts(smartList("a", tags), after: renameTag)
+		}
+		try assertAccepts(smartList("a", [new]), after: renameTag, from: [old, new])
+		try assertAccepts(smartList("a", ["Reminderstest-Old", kept]), after: ["tags", "rename", old, "Reminderstest-Old"])
+	}
+
+	@Test func acceptsAFilterThatADeleteKeptOrReducedByThatTag() throws {
+		try assertAccepts(smartList("a", [old, kept]), after: deleteTag)
+		try assertAccepts(smartList("a", [kept]), after: deleteTag)
+		try assertAccepts(smartList("a", []), after: deleteTag, from: [old])
+		try assertAccepts(smartList("a", [kept]), after: deleteTag, from: [kept])
+	}
+
+	@Test func refusesAnUnreadableFilter() {
+		for arguments in [renameTag, deleteTag] {
+			assertRefuses([smartList("a", nil), other], after: arguments)
+		}
+		assertRefuses([smartList("a", nil), other], after: renameTag, from: nil)
+		#expect(throws: OwnershipRefusal.smartListChanged) {
+			try OwnedSmartLists.accept([smartList("a", nil)], follows: ["a": smartList("a", nil)])
 		}
 	}
 
-	@Test func refusesEachOtherChange() {
-		let rename = smartList("a", ["reminderstest-old"], name: "reminders test other")
-		let filtered = smartList("a", ["reminderstest-new"], due: "today")
-		let same = smartList("a", ["reminderstest-old"])
-		let cases: [[ShownSmartList]] = [
-			[smartList("a", ["reminderstest-new"]), other],
-			[same, smartList("b", ["reminderstest-new"])],
-			[same],
-			[same, other, smartList("c", [])],
+	@Test func refusesALostOrAddedOrRespelledUnrelatedTag() {
+		for tags in [[new], [new, kept, "reminderstest-extra"], [new, "Reminderstest-Kept"], [old]] {
+			assertRefuses([smartList("a", tags), other], after: renameTag)
+		}
+		assertRefuses([smartList("a", []), other], after: deleteTag)
+	}
+
+	@Test func refusesEachOtherSubstitution() {
+		assertRefuses([smartList("a", ["reminderstest-third", kept]), other], after: renameTag)
+		assertRefuses([smartList("a", [kept]), other], after: renameTag)
+		assertRefuses([smartList("a", [old, new, kept]), other], after: renameTag)
+		assertRefuses([smartList("a", [new, kept]), other], after: deleteTag)
+		assertRefuses([smartList("a", [new, kept]), other], after: ["tags", "delete", "reminderstest-other", "--yes"])
+		assertRefuses([smartList("a", [new, kept]), other], after: ["edit", "a", "--remove-tag", old])
+		assertRefuses([smartList("a", [old, kept]), smartList("b", [new])], after: renameTag)
+	}
+
+	@Test func refusesAChangedPredicateOrIdentity() {
+		let tags = [new, kept]
+		let changed = [
+			smartList("a", tags, due: "today"),
+			smartList("a", tags, flagged: true),
+			smartList("a", tags, listIDs: []),
+			smartList("a", tags, name: "reminders test other"),
+			smartList("a", tags, url: "other"),
+			smartList("c", tags),
 		]
 
-		for rows in cases {
-			#expect(throws: OwnershipRefusal.smartListChanged) { try accept(rows) }
+		for row in changed {
+			assertRefuses([row, other], after: renameTag)
 		}
-		for rows in [[rename, other], [filtered, other], [same, smartList("b", [])]] {
-			#expect(throws: OwnershipRefusal.smartListChanged) { try accept(rows, rewriting: ["reminderstest-old"]) }
+		let same = smartList("a", [old, kept])
+		for rows in [[same], [same, other, smartList("c", [])], [same, same]] {
+			assertRefuses(rows, after: renameTag)
 		}
+	}
+
+	@Test(arguments: [smartList("a", nil), smartList("a", [new])])
+	func aRefusedTagWriteStopsEveryLaterWriteAndStaysUnsettled(row: ShownSmartList) throws {
+		let folder = emptyFolder()
+		defer { try? FileManager.default.removeItem(at: folder) }
+		let gate = WriteGate()
+		var baseline = expected
+		var later = 0
+		do {
+			let ledger = try Ledger(folder: folder)
+			try ledger.intend(kind: "tags")
+
+			#expect(throws: OwnershipRefusal.smartListChanged) {
+				try OwnedSmartLists.update(&baseline, after: renameTag, gate: gate) { [row, other] }
+			}
+			for write in [["edit", "a"], ["smart-lists", "delete", "a", "--yes"], ["lists", "delete", "x", "--yes"], renameTag] {
+				#expect(throws: OwnershipRefusal.stopped) { try gate.authorize(write) { later += 1 } }
+			}
+			try gate.finish(done: false, ledger)
+		}
+
+		#expect(later == 0)
+		#expect(baseline == expected)
+		#expect(throws: TagWriteRefusal.self) {
+			try TagWriteGuard.guarded(renameTag, owned: baseline, smartLists: { [row, other] }) { later += 1 }
+		}
+		#expect(later == 0)
+		#expect(try Ledger(folder: folder).entries.map(\.outcome) == [nil, nil])
+	}
+
+	@Test func aFailedReadStopsTheWrites() {
+		var baseline = expected
+		let gate = WriteGate()
+
+		#expect(throws: OwnershipRefusal.unstableRead) {
+			try OwnedSmartLists.update(&baseline, after: renameTag, gate: gate) { throw OwnershipRefusal.unstableRead }
+		}
+		#expect(baseline == expected)
+		#expect(gate.isStopped)
 	}
 }
 
