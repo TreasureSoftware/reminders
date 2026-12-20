@@ -109,6 +109,47 @@ func readSmartLists() throws -> [ShownSmartList] {
 	try liveResult(["smart-lists"])
 }
 
+struct ShownTemplate: Decodable, Equatable {
+	let id: String
+	let name: String
+}
+
+struct TemplateResult: Decodable {
+	struct Row: Decodable {
+		let id: String?
+		let name: String
+	}
+
+	let change: String
+	let dryRun: Bool
+	let listID: String?
+	let template: Row
+}
+
+func readTemplates() throws -> [ShownTemplate] {
+	try liveResult(["templates"])
+}
+
+struct TemplateShape: Equatable {
+	struct Item: Equatable {
+		let fields: ShownReminder.Fields
+		let section: String?
+		let parent: String?
+	}
+
+	let sections: [String]
+	let items: [Item]
+
+	init(_ list: ShownList) {
+		let open = list.reminders.filter { !$0.completed }
+		let titles = Dictionary(open.map { ($0.id ?? "", $0.title) }, uniquingKeysWith: { first, _ in first })
+		sections = list.sections.map(\.name).sorted()
+		items = open
+			.map { Item(fields: $0.fields, section: $0.section?.name, parent: $0.parentID.map { titles[$0] ?? "" }) }
+			.sorted { $0.fields.title < $1.fields.title }
+	}
+}
+
 private struct Outside: Equatable {
 	struct Identities: Equatable {
 		let lists: Set<String>
@@ -118,6 +159,7 @@ private struct Outside: Equatable {
 		let listSections: [String: Set<String>]
 		let tags: [String: ShownTag]
 		let smartLists: [String: ShownSmartList]
+		let templates: [String: String]
 	}
 
 	let lists: Set<String>
@@ -126,6 +168,7 @@ private struct Outside: Equatable {
 	let contents: [String: ShownList]
 	let tags: [ShownTag]
 	let smartLists: [ShownSmartList]
+	let templates: [ShownTemplate]
 
 	static func read(without owned: Set<String> = []) throws -> Outside {
 		let rows = try readLists().filter { !owned.contains($0.id) }
@@ -135,8 +178,13 @@ private struct Outside: Equatable {
 			sections: try readSections().filter { !owned.contains($0.id ?? "") },
 			contents: try Dictionary(uniqueKeysWithValues: rows.map { ($0.id, try shownList($0.id)) }),
 			tags: try readTags().filter { !TestTag.isTestName($0.name) },
-			smartLists: try readSmartLists().filter { !owned.contains($0.id) }
+			smartLists: try readSmartLists().filter { !owned.contains($0.id) },
+			templates: try readTemplates().filter { !owned.contains($0.id) }
 		)
+	}
+
+	func holds(reminder id: String) -> Bool {
+		contents.values.contains { list in list.reminders.contains { $0.id == id } }
 	}
 
 	func identities() throws -> Identities {
@@ -150,7 +198,8 @@ private struct Outside: Equatable {
 			reminders: Dictionary(uniqueKeysWithValues: members.map { ($0.id ?? "", $0) }),
 			listSections: contents.mapValues { Set($0.sections.map { "\($0.id) \($0.name)" }) },
 			tags: Dictionary(uniqueKeysWithValues: tags.map { ($0.name, $0) }),
-			smartLists: Dictionary(uniqueKeysWithValues: smartLists.map { ($0.id, $0) })
+			smartLists: Dictionary(uniqueKeysWithValues: smartLists.map { ($0.id, $0) }),
+			templates: Dictionary(uniqueKeysWithValues: templates.map { ($0.id, $0.name) })
 		)
 	}
 }
@@ -164,6 +213,8 @@ final class TestSpace {
 	private(set) var smartLists: [String: ShownSmartList] = [:]
 	private(set) var reminders: Set<String> = []
 	private(set) var completed: Set<String> = []
+	private(set) var templates: [String: String] = [:]
+	private var comparesAfterEachDelete = false
 
 	init() throws {
 		ledger = try TestList.prepare().0
@@ -191,6 +242,9 @@ final class TestSpace {
 
 	func requireOwned() throws {
 		try ledger.requireSettledChanges()
+		let made = try readTemplates().filter { TestList.isTestName($0.name) }
+		try #require(Set(made.map(\.id)) == Set(templates.keys), "stopped: the templates with the test name changed")
+		try #require(made.allSatisfy { templates[$0.id] == $0.name }, "stopped: a test template changed")
 		let smart = try readSmartLists().filter { TestList.isTestName($0.name) }
 		try #require(Set(smart.map(\.id)) == Set(smartLists.keys), "stopped: the smart lists with the test name changed")
 		try #require(smart.allSatisfy { smartLists[$0.id]?.name == $0.name }, "stopped: a test smart list changed")
@@ -232,7 +286,7 @@ final class TestSpace {
 	}
 
 	func requireOutsideUnchanged() throws {
-		let owned = Set(lists.keys).union(groups.keys).union(sections.keys).union(smartLists.keys)
+		let owned = Set(lists.keys).union(groups.keys).union(sections.keys).union(smartLists.keys).union(templates.keys)
 		let now = try Outside.read(without: owned)
 		let sameLists = now.lists == outside.lists
 		#expect(sameLists, "the lists that existed before the test changed")
@@ -246,9 +300,116 @@ final class TestSpace {
 		#expect(sameTags, "the tags that existed before the test changed")
 		let sameSmartLists = now.smartLists == outside.smartLists
 		#expect(sameSmartLists, "the smart lists that existed before the test changed")
+		let sameTemplates = now.templates == outside.templates
+		#expect(sameTemplates, "the templates that existed before the test changed")
 		let identity = try now.identities() == outside.identities()
 		print(#"{"postStrictEqual":\#(now == outside),"postIdentityEqual":\#(identity)}"#)
 		#expect(identity, "an object that existed before the test changed")
+	}
+
+	private func compareAfterDelete() throws {
+		if comparesAfterEachDelete {
+			try requireOutsideUnchanged()
+		}
+	}
+
+	func createTemplate(_ name: String, from listID: String) throws -> String {
+		try #require(TestList.isTestName(name), "stopped: the name is not a test name")
+		try #require(lists[listID] != nil, "stopped: the list is not a list of this test")
+		try requireOwned()
+		comparesAfterEachDelete = true
+		try ledger.intend(kind: "template")
+		let run = try liveRun(["templates", "create", name, "--from", listID, "--json"])
+		if run.status != 0 {
+			let found = try readTemplates().filter { $0.name == name && templates[$0.id] == nil }
+			if found.isEmpty {
+				try ledger.settle(id: nil, "nothing was created")
+			} else if found.count == 1 {
+				try record(found[0].id, "created by a failed create")
+				templates[found[0].id] = name
+			}
+		}
+		try #require(run.status == 0, "\(run.errorOutput)")
+		let result = try JSONDecoder().decode(TemplateResult.self, from: Data(run.output.utf8))
+		let id = try #require(result.template.id)
+		try #require(result.change == "create" && !result.dryRun && result.template.name == name && result.listID == listID)
+		try #require(!outside.templates.contains { $0.id == id }, "the create gave a template that existed before")
+		try record(id)
+		templates[id] = name
+		try #require(try readTemplates().contains(ShownTemplate(id: id, name: name)), "the new template reads back differently")
+		return id
+	}
+
+	func deleteTemplate(_ id: String) throws -> TemplateResult {
+		try #require(templates[id] != nil, "stopped: the template is not a template of this test")
+		let result = try change("delete template") {
+			let result = try liveResult(["templates", "delete", id, "--yes"], as: TemplateResult.self)
+			try #require(result.change == "delete" && !result.dryRun && result.template.id == id)
+			templates[id] = nil
+			try ledger.settleCreation(of: id)
+			return result
+		}
+		try compareAfterDelete()
+		return result
+	}
+
+	func createList(_ name: String, from templateID: String, of source: ShownList, in groupID: String? = nil) throws -> String {
+		try #require(TestList.isTestName(name), "stopped: the name is not a test name")
+		try #require(templates[templateID] != nil, "stopped: the template is not a template of this test")
+		try requireOwned()
+		try ledger.intend(kind: "list")
+		let target = groupID.map { ["--group", $0] } ?? []
+		let run = try liveRun(["lists", "create", name, "--template", templateID, "--json"] + target)
+		if run.status != 0 {
+			let found = try readLists().filter { $0.name == name && lists[$0.id] == nil }
+			if found.isEmpty {
+				try ledger.settle(id: nil, "nothing was created")
+			} else if found.count == 1 {
+				try record(found[0].id, "created by a failed create")
+				lists[found[0].id] = name
+				try adoptContents(of: found[0].id, copiedFrom: source)
+			}
+		}
+		try #require(run.status == 0, "\(run.errorOutput)")
+		let result = try JSONDecoder().decode(WriteResult.self, from: Data(run.output.utf8))
+		let id = try #require(result.list.id)
+		try #require(result.change == "create" && !result.dryRun && result.list.name == name)
+		try #require(result.list.group?.id == groupID)
+		try #require(!outside.lists.contains { $0.hasPrefix(id) }, "the create gave a list that existed before")
+		try record(id)
+		lists[id] = name
+		try adoptContents(of: id, copiedFrom: source)
+		return id
+	}
+
+	private func adoptContents(of listID: String, copiedFrom source: ShownList) throws {
+		let made = try shownList(listID)
+		let titles = Set(source.reminders.map(\.title))
+		let names = Set(source.sections.map(\.name))
+		try #require(
+			made.reminders.allSatisfy { member in
+				titles.contains(member.title) && member.list.id == listID
+					&& member.id.map { !reminders.contains($0) && !outside.holds(reminder: $0) } ?? false
+			},
+			"stopped: the new list has a reminder that is not a copy of a test reminder"
+		)
+		try #require(
+			made.sections.allSatisfy { section in
+				names.contains(section.name) && sections[section.id] == nil && !outside.sections.contains { $0.id == section.id }
+			},
+			"stopped: the new list has a section that is not a copy of a test section"
+		)
+		for section in made.sections {
+			try ledger.intend(kind: "copied section")
+			try record(section.id)
+			sections[section.id] = (section.name, listID)
+		}
+		for id in made.reminders.compactMap(\.id) {
+			try ledger.intend(kind: "copied reminder")
+			try record(id, "created")
+			reminders.insert(id)
+		}
+		completed.formUnion(made.reminders.filter(\.completed).compactMap(\.id))
 	}
 
 	func createSmartList(_ name: String, _ filters: [String]) throws -> String {
@@ -465,28 +626,33 @@ final class TestSpace {
 			reminders.subtract(result.reminders?.compactMap(\.id) ?? [])
 			completed.formIntersection(reminders)
 		}
+		try compareAfterDelete()
 	}
 
 	func deleteSection(_ id: String) throws -> SectionResult {
 		try #require(sections[id] != nil, "stopped: the section is not a section of this test")
-		return try change("delete section") {
+		let result = try change("delete section") {
 			let result = try liveResult(["sections", "delete", id, "--yes"], as: SectionResult.self)
 			try #require(result.change == "delete" && !result.dryRun && result.section.id == id)
 			sections[id] = nil
 			try ledger.settleCreation(of: id)
 			return result
 		}
+		try compareAfterDelete()
+		return result
 	}
 
 	func deleteGroup(_ id: String) throws -> GroupResult {
 		try #require(groups[id] != nil, "stopped: the group is not a group of this test")
-		return try change("delete group") {
+		let result = try change("delete group") {
 			let result = try liveResult(["groups", "delete", id, "--yes"], as: GroupResult.self)
 			try #require(result.change == "delete" && !result.dryRun && result.group.id == id)
 			groups[id] = nil
 			try ledger.settleCreation(of: id)
 			return result
 		}
+		try compareAfterDelete()
+		return result
 	}
 
 	private func deleteList(_ id: String) throws {
@@ -503,10 +669,14 @@ final class TestSpace {
 			}
 			try ledger.settleCreation(of: id)
 		}
+		try compareAfterDelete()
 	}
 
 	func dismantle() throws {
 		try requireOwned()
+		for id in templates.keys.sorted() {
+			_ = try deleteTemplate(id)
+		}
 		for id in smartLists.keys.sorted() {
 			_ = try deleteSmartList(id)
 		}
