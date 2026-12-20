@@ -275,12 +275,18 @@ private func setCompletion(
 	try store.setCompleted(completed, withIDs: targets.map(\.id).filter(changed.contains))
 	let fresh = try? connect()
 	let after = try? fresh?.reminders()
-	let written = after.map { after in targets.compactMap { target in after.first { $0.id == target.id } } } ?? []
-	guard let fresh, let after, written.count == targets.count, written.allSatisfy({ $0.isCompleted == completed }) else {
+	guard let fresh, let after, let written = Completion(of: targets, to: completed, before: reminders, after: after) else {
 		throw UnconfirmedChange(detail: "a new read does not show each reminder in its new state")
 	}
-	let shown = try reminderOutput(showing: written, of: after, in: lists, from: fresh)
-	try emit(.completion(completed, of: written, changed: changed, dryRun: false), by: shown, as: options)
+	let shown = try reminderOutput(showing: written.reminders, of: after, in: lists, from: fresh)
+	let change = ReminderChange.completion(
+		completed,
+		of: written.reminders,
+		changed: changed,
+		copies: written.copies,
+		dryRun: false
+	)
+	try emit(change, by: shown, as: options)
 }
 
 private func requireReminderIDs(_ references: [String], for verb: String) throws {
@@ -293,7 +299,13 @@ private func requireReminderIDs(_ references: [String], for verb: String) throws
 }
 
 struct Complete: ParsableCommand {
-	static let configuration = CommandConfiguration(abstract: "Mark reminders as completed.")
+	static let configuration = CommandConfiguration(
+		abstract: "Mark reminders as completed.",
+		discussion: """
+			A repeating reminder moves to its next due date and leaves a completed copy. \
+			Run the command again only to complete the next one.
+			"""
+	)
 
 	@Argument(help: "The ID or URL of each reminder.") var reminders: [String] = []
 	@Flag(help: "Print the change and make no change.") var dryRun = false

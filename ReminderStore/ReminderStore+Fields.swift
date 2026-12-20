@@ -140,9 +140,7 @@ extension ReminderStore {
 		guard let rule = rules.first else { return nil }
 		let number = try FieldMethods.frequency.integer(from: rule)
 		let frequencies = RepeatRule.Frequency.allCases
-		guard frequencies.indices.contains(number) else {
-			throw ReminderStoreError(detail: "a repeat rule has an unknown frequency")
-		}
+		guard frequencies.indices.contains(number) else { return nil }
 		let hasDetails = try FieldMethods.ruleDetails.contains { method in
 			try method.object(from: rule).map { try !objects(in: $0).isEmpty } ?? false
 		}

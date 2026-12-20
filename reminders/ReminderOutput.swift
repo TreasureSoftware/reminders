@@ -6,7 +6,7 @@ enum ReminderChange {
 	case deleted([Reminder], dryRun: Bool)
 	case moved(Reminder, to: ReminderPlacement?, dryRun: Bool)
 	case edited(Reminder, changed: Bool, dryRun: Bool)
-	case completion(Bool, of: [Reminder], changed: Set<UUID>, dryRun: Bool)
+	case completion(Bool, of: [Reminder], changed: Set<UUID>, copies: Set<UUID> = [], dryRun: Bool)
 }
 
 struct ReminderOutput {
@@ -146,11 +146,19 @@ struct ReminderOutput {
 			line([target == nil ? "unchanged" : dryRun ? "would move" : "moved"] + (try row(reminder, to: target, dryRun)).fields)
 		case .edited(let reminder, let changed, let dryRun):
 			line([changed ? dryRun ? "would edit" : "edited" : "unchanged"] + (try row(reminder)).fields)
-		case .completion(let completed, let targets, let changed, let dryRun):
+		case .completion(let completed, let targets, let changed, let copies, let dryRun):
 			try targets
 				.map { target in
 					let verb = completed ? "complete" : "uncomplete"
-					let word = changed.contains(target.id) ? dryRun ? "would \(verb)" : "\(verb)d" : "unchanged"
+					let word = if copies.contains(target.id) {
+						"completed"
+					} else if !changed.contains(target.id) {
+						"unchanged"
+					} else if dryRun {
+						"would \(verb)"
+					} else {
+						completed && !target.isCompleted ? "advanced" : "\(verb)d"
+					}
 					return line([word] + (try row(target)).fields)
 				}
 				.joined(separator: "\n")
@@ -198,7 +206,7 @@ struct ReminderOutput {
 			)
 		case .edited(let reminder, let changed, let dryRun):
 			try encoded(ChangedRow(change: changed ? "edit" : "none", dryRun: dryRun, reminder: try row(reminder)))
-		case .completion(let completed, let targets, let changed, let dryRun):
+		case .completion(let completed, let targets, let changed, _, let dryRun):
 			try encoded(
 				CompletionRow(
 					change: changed.isEmpty ? "none" : completed ? "complete" : "uncomplete",

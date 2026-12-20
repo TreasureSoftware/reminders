@@ -75,6 +75,33 @@ struct Reminder: Equatable {
 	}
 }
 
+struct Completion: Equatable {
+	let reminders: [Reminder]
+	let copies: Set<UUID>
+
+	init?(of targets: [Reminder], to completed: Bool, before: [Reminder], after: [Reminder]) {
+		let known = Set(before.map(\.id))
+		var added = after.filter { !known.contains($0.id) && $0.isCompleted }
+		var reminders: [Reminder] = []
+		var copies: Set<UUID> = []
+		for target in targets {
+			guard let now = after.first(where: { $0.id == target.id }) else { return nil }
+			reminders.append(now)
+			if completed, !target.isCompleted, target.repeatRule != nil, !now.isCompleted {
+				let index = added.firstIndex { $0.title == target.title && $0.listID == target.listID && $0.due == target.due }
+				guard now.due != target.due, let index else { return nil }
+				let copy = added.remove(at: index)
+				reminders.append(copy)
+				copies.insert(copy.id)
+			} else if now.isCompleted != completed {
+				return nil
+			}
+		}
+		self.reminders = reminders
+		self.copies = copies
+	}
+}
+
 enum ReminderReferenceError: Error, Equatable {
 	case notFound(String)
 	case ambiguous(String, [Reminder])

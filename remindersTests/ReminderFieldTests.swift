@@ -181,6 +181,80 @@ struct ReminderValueTests {
 	}
 }
 
+struct CompletionTests {
+	private let repeating: Reminder = {
+		var reminder = plain
+		reminder.due = christmas
+		reminder.repeatRule = weekly
+		return reminder
+	}()
+
+	private var advanced: Reminder {
+		var reminder = repeating
+		reminder.due = DueDate(year: 2026, month: 12, day: 31)
+		return reminder
+	}
+
+	private var copy: Reminder {
+		var reminder = Reminder(
+			id: UUID(uuidString: "22222222-1111-4111-8111-111111111111")!,
+			title: repeating.title,
+			listID: repeating.listID,
+			parentID: nil,
+			isCompleted: true,
+			created: repeating.created
+		)
+		reminder.due = repeating.due
+		return reminder
+	}
+
+	private var done: Reminder {
+		var reminder = plain
+		reminder.isCompleted = true
+		return reminder
+	}
+
+	@Test func confirmsAReminderThatIsNowCompletedOrOpenAgain() {
+		#expect(Completion(of: [plain], to: true, before: [plain], after: [done])?.reminders == [done])
+		#expect(Completion(of: [done], to: false, before: [done], after: [plain])?.reminders == [plain])
+		#expect(Completion(of: [done], to: true, before: [done], after: [done])?.copies == [])
+	}
+
+	@Test func confirmsNothingWhenTheStateDidNotChangeOrTheReminderIsGone() {
+		#expect(Completion(of: [plain], to: true, before: [plain], after: [plain]) == nil)
+		#expect(Completion(of: [plain], to: true, before: [plain], after: []) == nil)
+		#expect(Completion(of: [done], to: false, before: [done], after: [done]) == nil)
+	}
+
+	@Test func confirmsARepeatingReminderByItsNewDueDateAndItsCompletedCopy() {
+		let completion = Completion(of: [repeating], to: true, before: [repeating], after: [copy, advanced])
+
+		#expect(completion?.reminders == [advanced, copy])
+		#expect(completion?.copies == [copy.id])
+	}
+
+	@Test func confirmsNoRepeatingReminderWithNoCopyOrNoNewDueDate() {
+		#expect(Completion(of: [repeating], to: true, before: [repeating], after: [advanced]) == nil)
+		#expect(Completion(of: [repeating], to: true, before: [repeating], after: [repeating, copy]) == nil)
+		#expect(Completion(of: [repeating], to: true, before: [repeating, copy], after: [advanced, copy]) == nil)
+	}
+
+	@Test func writesAnAdvancedReminderAndItsCopy() throws {
+		let output = ReminderOutput(lists: [work], reminders: [advanced, copy])
+		let change = ReminderChange.completion(
+			true,
+			of: [advanced, copy],
+			changed: [advanced.id],
+			copies: [copy.id],
+			dryRun: false
+		)
+
+		let lines = try output.text(change).split(separator: "\n").map(String.init)
+		#expect(lines.map { $0.split(separator: "\t").first.map(String.init) } == ["advanced", "completed"])
+		#expect(try output.json(change).hasPrefix(#"{"change":"complete","changedReminderCount":1,"#))
+	}
+}
+
 struct FieldOptionTests {
 	private func parsed(_ arguments: [String]) throws -> ReminderEdit {
 		try Edit.parse(["12345678"] + arguments).edit()
