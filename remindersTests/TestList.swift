@@ -350,9 +350,10 @@ final class TestList {
 		let groups = try liveResult(["groups"], as: [ShownGroup].self)
 		let sections = try liveResult(["sections"], as: [ShownSection].self)
 		let names = rows.map(\.name) + rows.compactMap(\.group?.name) + groups.map(\.name) + sections.map(\.name)
+			+ (try readSmartLists().map(\.name))
 		try #require(
 			!names.contains(where: isTestName),
-			"Reminders already has a list, group or section with the test name: it is not touched"
+			"Reminders already has a list, group, section or smart list with the test name: it is not touched"
 		)
 		return (ledger, identities(rows))
 	}

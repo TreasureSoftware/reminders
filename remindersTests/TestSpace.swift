@@ -78,37 +78,101 @@ func readSections() throws -> [ShownSection] {
 	try liveResult(["sections"])
 }
 
-final class TestSpace {
-	private struct Outside: Equatable {
-		let lists: Set<String>
-		let groups: [ShownGroup]
-		let sections: [ShownSection]
-		let contents: [String: ShownList]
-		let tags: [ShownTag]
+struct ShownSmartList: Decodable, Equatable {
+	struct Filter: Decodable, Equatable {
+		let due: String?
+		let flagged: Bool
+		let listIDs: [String]
+		let tags: [String]
 	}
 
+	let filter: Filter?
+	let id: String
+	let name: String
+	let url: String
+}
+
+struct SmartListResult: Decodable {
+	struct Row: Decodable {
+		let filter: ShownSmartList.Filter?
+		let id: String?
+		let name: String
+		let url: String?
+	}
+
+	let change: String
+	let dryRun: Bool
+	let smartList: Row
+}
+
+func readSmartLists() throws -> [ShownSmartList] {
+	try liveResult(["smart-lists"])
+}
+
+private struct Outside: Equatable {
+	struct Identities: Equatable {
+		let lists: Set<String>
+		let groups: [String: [String]]
+		let sections: [String: ShownSection]
+		let reminders: [String: ShownReminder]
+		let listSections: [String: Set<String>]
+		let tags: [String: ShownTag]
+		let smartLists: [String: ShownSmartList]
+	}
+
+	let lists: Set<String>
+	let groups: [ShownGroup]
+	let sections: [ShownSection]
+	let contents: [String: ShownList]
+	let tags: [ShownTag]
+	let smartLists: [ShownSmartList]
+
+	static func read(without owned: Set<String> = []) throws -> Outside {
+		let rows = try readLists().filter { !owned.contains($0.id) }
+		return Outside(
+			lists: TestList.identities(rows),
+			groups: try readGroups().filter { !owned.contains($0.id ?? "") },
+			sections: try readSections().filter { !owned.contains($0.id ?? "") },
+			contents: try Dictionary(uniqueKeysWithValues: rows.map { ($0.id, try shownList($0.id)) }),
+			tags: try readTags().filter { !TestTag.isTestName($0.name) },
+			smartLists: try readSmartLists().filter { !owned.contains($0.id) }
+		)
+	}
+
+	func identities() throws -> Identities {
+		let members = contents.values.flatMap(\.reminders)
+		return Identities(
+			lists: lists,
+			groups: Dictionary(uniqueKeysWithValues: groups.map { group in
+				(group.id ?? "", [group.name, group.url ?? ""] + group.lists.map { "\($0.id) \($0.name)" }.sorted())
+			}),
+			sections: Dictionary(uniqueKeysWithValues: sections.map { ($0.id ?? "", $0) }),
+			reminders: Dictionary(uniqueKeysWithValues: members.map { ($0.id ?? "", $0) }),
+			listSections: contents.mapValues { Set($0.sections.map { "\($0.id) \($0.name)" }) },
+			tags: Dictionary(uniqueKeysWithValues: tags.map { ($0.name, $0) }),
+			smartLists: Dictionary(uniqueKeysWithValues: smartLists.map { ($0.id, $0) })
+		)
+	}
+}
+
+final class TestSpace {
 	private let ledger: Ledger
 	private let outside: Outside
 	private(set) var lists: [String: String] = [:]
 	private(set) var groups: [String: String] = [:]
 	private(set) var sections: [String: (name: String, listID: String)] = [:]
+	private(set) var smartLists: [String: String] = [:]
 	private(set) var reminders: Set<String> = []
 	private(set) var completed: Set<String> = []
 
 	init() throws {
-		let (ledger, identities) = try TestList.prepare()
-		self.ledger = ledger
-		outside = Outside(
-			lists: identities,
-			groups: try readGroups(),
-			sections: try readSections(),
-			contents: try Self.contents(of: try readLists().map(\.id)),
-			tags: try Self.otherTags()
-		)
-	}
-
-	private static func otherTags() throws -> [ShownTag] {
-		try readTags().filter { !TestTag.isTestName($0.name) }
+		ledger = try TestList.prepare().0
+		outside = try Outside.read()
+		let again = try Outside.read()
+		let strict = again == outside
+		let identity = try again.identities() == outside.identities()
+		print(#"{"twoReadsStrictEqual":\#(strict),"twoReadsIdentityEqual":\#(identity)}"#)
+		try #require(strict && identity, "stopped: two reads of the other objects differ")
 	}
 
 	private func carriers(of tag: String) throws -> [String] {
@@ -125,12 +189,11 @@ final class TestSpace {
 		return try change(affected.sorted(), ["tags"] + arguments)
 	}
 
-	private static func contents(of listIDs: [String]) throws -> [String: ShownList] {
-		try Dictionary(uniqueKeysWithValues: listIDs.map { ($0, try shownList($0)) })
-	}
-
 	func requireOwned() throws {
 		try ledger.requireSettledChanges()
+		let smart = try readSmartLists().filter { TestList.isTestName($0.name) }
+		try #require(Set(smart.map(\.id)) == Set(smartLists.keys), "stopped: the smart lists with the test name changed")
+		try #require(smart.allSatisfy { smartLists[$0.id] == $0.name }, "stopped: a test smart list changed")
 		let rows = try readLists().filter { TestList.isTestName($0.name) }
 		try #require(Set(rows.map(\.id)) == Set(lists.keys), "stopped: the lists with the test name changed")
 		try #require(
@@ -169,17 +232,58 @@ final class TestSpace {
 	}
 
 	func requireOutsideUnchanged() throws {
-		let rows = try readLists().filter { lists[$0.id] == nil }
-		let sameLists = TestList.identities(rows) == outside.lists
+		let owned = Set(lists.keys).union(groups.keys).union(sections.keys).union(smartLists.keys)
+		let now = try Outside.read(without: owned)
+		let sameLists = now.lists == outside.lists
 		#expect(sameLists, "the lists that existed before the test changed")
-		let sameGroups = try readGroups().filter { groups[$0.id ?? ""] == nil } == outside.groups
+		let sameGroups = now.groups == outside.groups
 		#expect(sameGroups, "the groups that existed before the test changed")
-		let sameSections = try readSections().filter { sections[$0.id ?? ""] == nil } == outside.sections
+		let sameSections = now.sections == outside.sections
 		#expect(sameSections, "the sections that existed before the test changed")
-		let sameContents = try Self.contents(of: rows.map(\.id)) == outside.contents
+		let sameContents = now.contents == outside.contents
 		#expect(sameContents, "the reminders of the other lists changed")
-		let sameTags = try Self.otherTags() == outside.tags
+		let sameTags = now.tags == outside.tags
 		#expect(sameTags, "the tags that existed before the test changed")
+		let sameSmartLists = now.smartLists == outside.smartLists
+		#expect(sameSmartLists, "the smart lists that existed before the test changed")
+		let identity = try now.identities() == outside.identities()
+		print(#"{"postStrictEqual":\#(now == outside),"postIdentityEqual":\#(identity)}"#)
+		#expect(identity, "an object that existed before the test changed")
+	}
+
+	func createSmartList(_ name: String, _ filters: [String]) throws -> String {
+		try #require(TestList.isTestName(name), "stopped: the name is not a test name")
+		try requireOwned()
+		try ledger.intend(kind: "smart list")
+		let run = try liveRun(["smart-lists", "create", name, "--json"] + filters)
+		if run.status != 0 {
+			let found = try readSmartLists().filter { $0.name == name && smartLists[$0.id] == nil }
+			if found.isEmpty {
+				try ledger.settle(id: nil, "nothing was created")
+			} else if found.count == 1 {
+				try record(found[0].id, "created by a failed create")
+				smartLists[found[0].id] = name
+			}
+		}
+		try #require(run.status == 0, "\(run.errorOutput)")
+		let result = try JSONDecoder().decode(SmartListResult.self, from: Data(run.output.utf8))
+		let id = try #require(result.smartList.id)
+		try #require(result.change == "create" && !result.dryRun && result.smartList.name == name)
+		try #require(!outside.smartLists.contains { $0.id == id }, "the create gave a smart list that existed before")
+		try record(id)
+		smartLists[id] = name
+		return id
+	}
+
+	func deleteSmartList(_ id: String) throws -> SmartListResult {
+		try #require(smartLists[id] != nil, "stopped: the smart list is not a smart list of this test")
+		return try change("delete smart list") {
+			let result = try liveResult(["smart-lists", "delete", id, "--yes"], as: SmartListResult.self)
+			try #require(result.change == "delete" && !result.dryRun && result.smartList.id == id)
+			smartLists[id] = nil
+			try ledger.settleCreation(of: id)
+			return result
+		}
 	}
 
 	private func change<Result>(_ kind: String, _ body: () throws -> Result) throws -> Result {
@@ -398,6 +502,9 @@ final class TestSpace {
 
 	func dismantle() throws {
 		try requireOwned()
+		for id in smartLists.keys.sorted() {
+			_ = try deleteSmartList(id)
+		}
 		for name in Set(try members().flatMap(\.tags)).filter(TestTag.isTestName).sorted() {
 			if try !carriers(of: name).isEmpty {
 				_ = try changeTag(["delete", name, "--yes"], of: [name])
