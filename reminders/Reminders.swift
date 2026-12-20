@@ -35,10 +35,14 @@ struct Reminders: ParsableCommand {
 			  reminders attachments save 5E6F7A8B --to Receipts
 			  reminders attachments delete 5E6F7A8B --dry-run
 			  reminders selection
+			  reminders open Groceries
+			  reminders open 1A2B3C4D --details
+			  reminders open --search milk --print
 			""",
 		subcommands: [
 			Lists.self, Show.self, Add.self, Edit.self, Complete.self, Uncomplete.self, Move.self, DeleteReminders.self,
 			Groups.self, Sections.self, Tags.self, SmartLists.self, Templates.self, Attachments.self, Selection.self,
+			Open.self,
 		]
 	)
 }

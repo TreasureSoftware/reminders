@@ -36,6 +36,18 @@ struct CommandFailure: Error {
 			}
 			message = "'\(reference)' matches \(lists.count) lists: \(matches.joined(separator: ", "))."
 			hint = "Use the full ID or the URL of one list, from 'reminders lists'."
+		case OpenReferenceError.notFound(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No object or built-in list matches '\(reference)'."
+			hint = "Run 'reminders lists', 'groups', 'sections', 'smart-lists', 'tags' or 'show LIST' to see each ID and URL."
+		case OpenReferenceError.ambiguous(let reference, let matches, let builtInURL):
+			code = "ambiguous"
+			exitCode = 1
+			let found = ListOutput.singleLine(matches.joined(separator: ", "))
+			message = "'\(reference)' matches \(builtInURL == nil ? "" : "a built-in list and ")\(found)."
+			hint = builtInURL.map { "Use \($0) for the built-in list, or the full ID of the other one." }
+				?? "Use the full ID or the URL of one of them, or #NAME for a tag."
 		case ReminderReferenceError.notFound(let reference):
 			code = "not-found"
 			exitCode = 1

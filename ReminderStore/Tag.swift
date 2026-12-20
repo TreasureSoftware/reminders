@@ -6,11 +6,7 @@ struct Tag: Equatable {
 	let id: UUID?
 	let name: String
 
-	var url: String {
-		var allowed = CharacterSet.alphanumerics
-		allowed.insert(charactersIn: "-._~")
-		return Self.urlStart + (name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name)
-	}
+	var url: String { Self.urlStart + name.encodedAsURLValue }
 
 	static func canonical(_ name: String) -> String {
 		name.lowercased()
