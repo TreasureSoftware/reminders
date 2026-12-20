@@ -39,11 +39,14 @@ struct Reminders: ParsableCommand {
 			  reminders open 1A2B3C4D --details
 			  reminders open --search milk --print
 			  reminders export --list Groceries
+			  reminders skill show
+
+			'reminders skill show' prints the guide: each command, option, JSON field, exit code and URL form.
 			""",
 		subcommands: [
 			Lists.self, Show.self, Add.self, Edit.self, Complete.self, Uncomplete.self, Move.self, DeleteReminders.self,
 			Groups.self, Sections.self, Tags.self, SmartLists.self, Templates.self, Attachments.self, Selection.self,
-			Open.self, Export.self,
+			Open.self, Export.self, Skill.self,
 		]
 	)
 }
