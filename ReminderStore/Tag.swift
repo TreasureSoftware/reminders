@@ -39,6 +39,18 @@ struct Tag: Equatable {
 		tags.sorted { ordered($0.name, $1.name) }
 	}
 
+	static func known(_ labels: [Tag], on reminders: [Reminder]) -> [Tag] {
+		let oldestFirst = reminders.sorted { ($0.created, $0.id.uuidString) < ($1.created, $1.id.uuidString) }
+		let carried = Dictionary(grouping: oldestFirst.flatMap(\.tags), by: canonical)
+		let listed = labels.map { label in
+			let spellings = carried[canonical(label.name)] ?? []
+			return Tag(id: label.id, name: spellings.contains(label.name) ? label.name : spellings.first ?? label.name)
+		}
+		let labelled = Set(labels.map { canonical($0.name) })
+		let unlisted = carried.filter { !labelled.contains($0.key) }.compactMap(\.value.first).map { Tag(id: nil, name: $0) }
+		return listing(of: listed + unlisted)
+	}
+
 	static func resolve(_ reference: String, in tags: [Tag]) throws -> Tag {
 		if let name = name(in: reference), let tag = tags.first(where: { canonical($0.name) == canonical(name) }) {
 			return tag
@@ -87,7 +99,8 @@ extension Reminder {
 }
 
 extension ReminderEdit {
-	func spellingTags(as tags: [Tag]) -> ReminderEdit {
+	func spellingTags(as labels: [Tag], on reminders: [Reminder]) -> ReminderEdit {
+		let tags = Tag.known(labels, on: reminders)
 		var result = self
 		result.addedTags = addedTags.reduce(into: []) { names, input in
 			let name = Tag.spelling(of: input, in: tags)

@@ -63,6 +63,34 @@ extension LiveListsTests {
 		try requireNoTestTags(within: 60)
 	}
 
+	@Test func theSpellingOfATagIsReusedAtOnceByAddAndEdit() throws {
+		try requireNoTestTags()
+		let space = try TestSpace()
+		defer { remove(space) }
+		let list = try space.createList(home)
+		let name = TestTag.name("AtOnce")
+		let target = try space.add("reminders test target", ["--list", list])
+		let targetID = try #require(target.id)
+
+		let first = try space.add("reminders test first", ["--list", list, "--tag", name])
+		let second = try space.add("reminders test second", ["--list", list, "--tag", name.uppercased()])
+		#expect(first.tags == [name])
+		#expect(second.tags == [name])
+		#expect(try space.changed([targetID], ["edit", targetID, "--add-tag", name.lowercased()]).change == "edit")
+		#expect(try reminder(targetID).tags == [name])
+
+		let recased = name.uppercased()
+		#expect(try result(space.changeTag(["rename", name, recased], of: [name])).changedReminderCount == 3)
+		let third = try space.add("reminders test third", ["--list", list, "--tag", name])
+		#expect(third.tags == [recased])
+		#expect(try space.changed([targetID], ["edit", targetID, "--remove-tag", name]).change == "edit")
+		#expect(try space.changed([targetID], ["edit", targetID, "--add-tag", name.lowercased()]).change == "edit")
+		#expect(try reminder(targetID).tags == [recased])
+
+		try space.dismantle()
+		try requireNoTestTags(within: 60)
+	}
+
 	@Test func tagsAreAddedReadFilteredRenamedAndDeletedWithNoOtherChange() throws {
 		try requireNoTestTags()
 		let space = try TestSpace()
@@ -83,8 +111,6 @@ extension LiveListsTests {
 		let a = try space.add("reminders test a", ["--list", first, "--tag", "#" + shared, "--tag", other] + fields)
 		let aID = try #require(a.id)
 		#expect(a.tags == [other, shared].sorted { $0.lowercased() < $1.lowercased() })
-		let appeared = try tagsSettle { listed(shared)($0) && listed(other)($0) }
-		#expect(appeared)
 
 		let b = try space.add("reminders test b", ["--list", second, "--tag", shared.uppercased()])
 		let bID = try #require(b.id)
@@ -92,6 +118,8 @@ extension LiveListsTests {
 		let child = try space.add("reminders test child", ["--parent", aID, "--tag", shared.lowercased()])
 		let childID = try #require(child.id)
 		#expect(child.tags == [shared])
+		let appeared = try tagsSettle { listed(shared)($0) && listed(other)($0) }
+		#expect(appeared)
 		let done = try space.add("reminders test done", ["--list", first, "--tag", shared])
 		let doneID = try #require(done.id)
 		_ = try space.changed([doneID], ["complete", doneID])

@@ -137,10 +137,11 @@ struct Tags: ParsableCommand {
 		func run() throws {
 			try output.reporting {
 				let store = try connect()
-				let tags = try store.tags()
+				let reminders = try store.reminders()
+				let tags = Tag.known(try store.tags(), on: reminders)
 				let old = try Tag.resolve(tag, in: tags)
 				let new = Tag.spelling(renaming: old, to: name, in: tags)
-				let edits = try store.reminders()
+				let edits = reminders
 					.map { (current: $0, wanted: $0.replacingTag(old.name, with: new)) }
 					.filter { $0.current != $0.wanted }
 				if !dryRun {
@@ -174,8 +175,9 @@ struct Tags: ParsableCommand {
 		func run() throws {
 			try output.reporting {
 				let store = try connect()
-				let target = try Tag.resolve(tag, in: store.tags())
-				let edits = try store.reminders()
+				let reminders = try store.reminders()
+				let target = try Tag.resolve(tag, in: Tag.known(try store.tags(), on: reminders))
+				let edits = reminders
 					.filter { $0.carries([target.name]) }
 					.map { (current: $0, wanted: $0.replacingTag(target.name, with: nil)) }
 				if !dryRun {

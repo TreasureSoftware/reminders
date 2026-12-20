@@ -155,11 +155,11 @@ struct Add: ParsableCommand {
 			var edit = try fields.edit()
 			edit.addedTags = try tagEdit().addedTags
 			let store = try connect()
-			if !edit.addedTags.isEmpty {
-				edit = edit.spellingTags(as: try store.tags())
-			}
 			let lists = try Lists.read(from: store)
 			let reminders = try store.reminders()
+			if !edit.addedTags.isEmpty {
+				edit = edit.spellingTags(as: try store.tags(), on: reminders)
+			}
 			let needsDefault = list == nil && section == nil && parent == nil
 			let placement = try ReminderPlacement.resolve(
 				list: list,
@@ -288,7 +288,7 @@ struct Edit: ParsableCommand {
 			let target = try Reminder.resolve(reminder, in: reminders)
 			var requested = try edit()
 			if !requested.addedTags.isEmpty {
-				requested = requested.spellingTags(as: try store.tags())
+				requested = requested.spellingTags(as: try store.tags(), on: reminders)
 			}
 			let wanted = try target.applying(requested)
 			let changed = wanted != target

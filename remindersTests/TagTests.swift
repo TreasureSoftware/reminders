@@ -13,14 +13,14 @@ private let camel = Tag(id: UUID(uuidString: "BBBBBBBB-1111-4111-8111-1111111111
 private let errand = Tag(id: UUID(uuidString: "CCCCCCCC-1111-4111-8111-111111111111")!, name: "errand")
 private let labels = [camel, errand]
 
-private func reminder(tags: [String]) -> Reminder {
+private func reminder(tags: [String], number: Int = 1, created: TimeInterval = 10) -> Reminder {
 	var reminder = Reminder(
-		id: UUID(uuidString: "11111111-1111-4111-8111-111111111111")!,
+		id: UUID(uuidString: "1111111\(number)-1111-4111-8111-111111111111")!,
 		title: "Plan",
 		listID: work.id,
 		parentID: nil,
 		isCompleted: false,
-		created: Date(timeIntervalSince1970: 10)
+		created: Date(timeIntervalSince1970: created)
 	)
 	reminder.tags = tags
 	return reminder
@@ -86,8 +86,37 @@ struct TagTests {
 		#expect(Tag.spelling(of: "PROBECAMEL", in: labels) == "ProbeCamel")
 		#expect(Tag.spelling(of: "#Errand", in: labels) == "errand")
 		#expect(Tag.spelling(of: "NewOne", in: labels) == "NewOne")
-		#expect(edit(adding: ["probecamel", "NewOne", "newone"], removing: ["#ERRAND"]).spellingTags(as: labels)
+		#expect(edit(adding: ["probecamel", "NewOne", "newone"], removing: ["#ERRAND"]).spellingTags(as: labels, on: [])
 			== edit(adding: ["ProbeCamel", "NewOne"], removing: ["errand"]))
+	}
+
+	@Test func reusesASpellingBeforeTheTagNamesShowIt() throws {
+		let carrier = reminder(tags: ["ProbeCamel"])
+		let requested = edit(adding: ["PROBECAMEL"]).spellingTags(as: [], on: [carrier])
+
+		#expect(requested == edit(adding: ["ProbeCamel"]))
+		#expect(try reminder(tags: [], number: 2).applying(requested).tags == ["ProbeCamel"])
+		#expect(Tag.known([], on: [carrier]) == [Tag(id: nil, name: "ProbeCamel")])
+	}
+
+	@Test func takesTheSpellingOfTheRemindersWhileTheTagNameIsOld() {
+		let old = Tag(id: camel.id, name: "probecamel")
+		let carriers = [reminder(tags: ["PROBECAMEL"]), reminder(tags: ["PROBECAMEL"], number: 2)]
+
+		#expect(Tag.known([old], on: carriers) == [Tag(id: camel.id, name: "PROBECAMEL")])
+		#expect(edit(adding: ["ProbeCamel"]).spellingTags(as: [old], on: carriers) == edit(adding: ["PROBECAMEL"]))
+	}
+
+	@Test func choosesOneSpellingWhenRemindersDiffer() {
+		let older = reminder(tags: ["ProbeCamel"], number: 2, created: 10)
+		let newer = reminder(tags: ["probecamel"], number: 1, created: 20)
+
+		#expect(Tag.known([], on: [newer, older]).map(\.name) == ["ProbeCamel"])
+		#expect(Tag.known([Tag(id: nil, name: "probecamel")], on: [newer, older]).map(\.name) == ["probecamel"])
+	}
+
+	@Test func keepsATagNameThatNoReminderHas() {
+		#expect(Tag.known(labels, on: [reminder(tags: [])]) == Tag.listing(of: labels))
 	}
 
 	@Test func takesTheNewSpellingWhenARenameChangesOnlyCapitalLetters() {
