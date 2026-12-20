@@ -45,9 +45,11 @@ struct ClipboardCopy {
 	var signals: [Int32] = [SIGHUP, SIGINT, SIGQUIT, SIGTERM]
 	var deliver: (Int32) -> Void = { raise($0) }
 
-	func reminderIDs(after copy: () throws -> Void) throws -> Set<UUID> {
+	func reminderIDs(preparing: () throws -> Void = {}, after copy: () throws -> Void) throws -> Set<UUID> {
 		guard pasteboard.accessBehavior != .alwaysDeny else { throw SelectionError.clipboardDenied }
 		let earlier = try ClipboardSnapshot.take(of: pasteboard)
+		try preparing()
+		guard pasteboard.changeCount == earlier.changeCount else { throw SelectionError.clipboardChanged }
 		let copies = try holdingSignals {
 			let outcome = Result {
 				try copy()
@@ -77,7 +79,8 @@ struct ClipboardCopy {
 
 	private func takeBack(_ earlier: ClipboardSnapshot) throws -> [Data] {
 		let count = pasteboard.changeCount
-		guard holdsReminders(since: earlier.changeCount) else { return [] }
+		guard count != earlier.changeCount else { return [] }
+		guard holdsReminders(since: earlier.changeCount) else { throw SelectionError.clipboardChanged }
 		let copies = (pasteboard.pasteboardItems ?? []).compactMap { $0.data(forType: Self.reminderType) }
 		try earlier.restore(to: pasteboard, ifUnchangedSince: count)
 		return copies

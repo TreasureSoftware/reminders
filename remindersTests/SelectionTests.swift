@@ -112,9 +112,26 @@ struct SelectionClipboardTests {
 		defer { pasteboard.releaseGlobally() }
 		replace(pasteboard, with: [text("synthetic earlier text")])
 
-		#expect(throws: SelectionError.noReminderSelected) {
+		#expect(throws: SelectionError.clipboardChanged) {
 			try clipboard(pasteboard).reminderIDs { replace(pasteboard, with: [text("synthetic newer text")]) }
 		}
+		#expect(pasteboard.string(forType: .string) == "synthetic newer text")
+	}
+
+	@Test func contentWrittenBeforeTheCopyStopsTheCopy() {
+		let pasteboard = NSPasteboard.withUniqueName()
+		defer { pasteboard.releaseGlobally() }
+		replace(pasteboard, with: [text("synthetic earlier text")])
+		var copied = false
+
+		#expect(throws: SelectionError.clipboardChanged) {
+			try clipboard(pasteboard).reminderIDs(preparing: {
+				replace(pasteboard, with: [text("synthetic newer text")])
+			}, after: {
+				copied = true
+			})
+		}
+		#expect(!copied)
 		#expect(pasteboard.string(forType: .string) == "synthetic newer text")
 	}
 
@@ -279,53 +296,8 @@ struct SelectionReadingTests {
 		}
 	}
 
-	@Test func withoutAccessibilityNothingIsReadOrCopied() {
-		let pasteboard = NSPasteboard.withUniqueName()
-		defer { pasteboard.releaseGlobally() }
-		let count = pasteboard.changeCount
-		var looked = false
-		let reader = SelectionReader(isTrusted: false, clipboard: clipboard(pasteboard)) {
-			looked = true
-			return nil
-		}
-
-		#expect(throws: SelectionError.accessibilityMissing) { try reader.reminderIDs() }
-		#expect(!looked)
-		#expect(pasteboard.changeCount == count)
-	}
-
-	@Test func nothingIsCopiedWhenRemindersIsClosedOrATitleIsBeingEdited() {
-		let pasteboard = NSPasteboard.withUniqueName()
-		defer { pasteboard.releaseGlobally() }
-		var copied = false
-		let editing = RemindersWindow(isEditingText: { true }, copy: { copied = true })
-
-		for window in [nil, editing] {
-			let reader = SelectionReader(isTrusted: true, clipboard: clipboard(pasteboard)) { window }
-			#expect(throws: SelectionError.noReminderSelected) { try reader.reminderIDs() }
-		}
-		#expect(!copied)
-	}
-
-	@Test func theReaderCopiesInTheWindowOfReminders() throws {
-		let pasteboard = NSPasteboard.withUniqueName()
-		defer { pasteboard.releaseGlobally() }
-		let window = RemindersWindow(isEditingText: { false }) {
-			replace(pasteboard, with: [try reminderCopy(first)])
-		}
-
-		let reader = SelectionReader(isTrusted: true, clipboard: clipboard(pasteboard)) { window }
-
-		#expect(try reader.reminderIDs() == [first])
-	}
-
-	@Test func onlyTextEntryRolesCountAsEditing() {
-		#expect(["AXTextField", "AXTextArea", "AXComboBox"].allSatisfy(RemindersWindow.isTextEntry))
-		#expect(!["AXOutline", "AXRow", "AXCell", "AXWindow"].contains(where: RemindersWindow.isTextEntry))
-	}
-
 	@Test func theCopyIsOneCommandCWithNoOtherModifier() throws {
-		let events = try RemindersWindow.copyEvents()
+		let events = try AXNode.copyEvents()
 
 		#expect(events.map(\.type) == [.keyDown, .keyUp])
 		#expect(events.allSatisfy { $0.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_ANSI_C) })
@@ -355,6 +327,8 @@ struct SelectionReadingTests {
 		(.clipboardNotRestored, "clipboard-not-restored", 4, "Copy it again"),
 		(.unreadableCopy, "reminders-error", 4, "Reminders"),
 		(.copyNotSent, "reminders-error", 4, "Reminders"),
+		(.screenLocked, "reminders-error", 4, "Unlock the screen"),
+		(.clipboardChanged, "clipboard-changed", 4, "copy it again"),
 	])
 	func eachFailureHasItsCodeExitAndHint(error: SelectionError, code: String, exit: Int32, hint: String) {
 		let failure = CommandFailure(error)

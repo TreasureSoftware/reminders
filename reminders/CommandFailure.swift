@@ -139,7 +139,17 @@ struct CommandFailure: Error {
 			code = "not-found"
 			exitCode = 1
 			message = "No reminder is selected in Reminders."
-			hint = "Select one reminder in Reminders, with no text cursor in its title, then run 'reminders selection' again."
+			hint = "Click one reminder in Reminders, outside its title, so that the reminder list has the focus, then run 'reminders selection' again."
+		case SelectionError.screenLocked:
+			code = "reminders-error"
+			exitCode = 4
+			message = "The screen is locked, so the selection in Reminders cannot be read."
+			hint = "Unlock the screen, then run 'reminders selection' again."
+		case SelectionError.clipboardChanged:
+			code = "clipboard-changed"
+			exitCode = 4
+			message = "The clipboard changed, but not by a copy of a reminder, so it was left as it is."
+			hint = "Run 'reminders selection' again. If you need your earlier content, copy it again."
 		case SelectionError.severalReminders(let count):
 			code = "ambiguous"
 			exitCode = 1
