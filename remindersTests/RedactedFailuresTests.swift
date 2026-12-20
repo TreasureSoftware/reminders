@@ -9,12 +9,12 @@ private struct SentinelError: Error {
 
 struct RedactedFailuresTests {
 	enum Failure: CaseIterable {
-		case expectation, comment, requirement, thrownError, recordedError
+		case comparison, comment, requirement, thrownError, recordedError
 
 		func raise() throws {
 			switch self {
-			case .expectation:
-				#expect(sentinel.isEmpty)
+			case .comparison:
+				#expect(sentinel == "")
 			case .comment:
 				#expect(Bool(false), "\(sentinel)")
 			case .requirement:
@@ -31,7 +31,9 @@ struct RedactedFailuresTests {
 	func aFailureIsReportedWithNoValue(_ failure: Failure) async throws {
 		let reports = OSAllocatedUnfairLock(initialState: [String]())
 		let collector: IssueHandlingTrait = .compactMapIssues { issue in
-			reports.withLock { $0.append(String(reflecting: issue)) }
+			var everyField = ""
+			dump(issue, to: &everyField)
+			reports.withLock { [everyField] in $0.append(everyField) }
 			return nil
 		}
 		let test = try #require(Test.current)
