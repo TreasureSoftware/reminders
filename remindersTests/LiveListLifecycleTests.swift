@@ -1,11 +1,11 @@
 import Foundation
 import Testing
 
-private func errorObject(_ run: ToolRun) throws -> [String: String] {
+func errorObject(of run: ToolRun) throws -> [String: String] {
 	try #require(try JSONSerialization.jsonObject(with: Data(run.errorOutput.utf8)) as? [String: String], "\(run.errorOutput)")
 }
 
-private func remove(_ list: TestList) {
+func remove(_ list: TestList) {
 	do {
 		try list.delete()
 	} catch {
@@ -64,7 +64,7 @@ extension LiveListsTests {
 		let refused = try liveRun(["lists", "delete", TestList.name, "--json"])
 		#expect(refused.status == 2)
 		#expect(refused.output.isEmpty)
-		let refusal = try errorObject(refused)
+		let refusal = try errorObject(of: refused)
 		#expect(refusal["error"] == "confirmation-required")
 		#expect(refusal["hint"]?.contains("reminders lists delete \(list.id) --yes --json") == true)
 		#expect(refusal["hint"]?.contains("reminders lists delete \(list.id) --dry-run --json") == true)
@@ -74,14 +74,14 @@ extension LiveListsTests {
 		#expect(refusedText.errorOutput.contains("\nHint: "))
 		let tooShort = try liveRun(["lists", "delete", String(prefix.prefix(7)), "--json"])
 		#expect(tooShort.status == 1)
-		#expect(try errorObject(tooShort)["error"] == "not-found")
+		#expect(try errorObject(of: tooShort)["error"] == "not-found")
 		try requirePresent()
 
 		try list.delete()
 
 		let again = try liveRun(["lists", "delete", list.id, "--yes", "--json"])
 		#expect(again.status == 1)
-		#expect(try errorObject(again)["error"] == "not-found")
+		#expect(try errorObject(of: again)["error"] == "not-found")
 	}
 
 	@Test func anInterruptedDeleteLeavesTheListDeletedAndARetryChangesNothing() throws {
@@ -102,6 +102,6 @@ extension LiveListsTests {
 		#expect(stuck.childEnds())
 		let retry = try liveRun(["lists", "delete", list.id, "--yes", "--json"])
 		#expect(retry.status == 1)
-		#expect(try errorObject(retry)["error"] == "not-found")
+		#expect(try errorObject(of: retry)["error"] == "not-found")
 	}
 }

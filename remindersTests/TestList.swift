@@ -43,9 +43,46 @@ func write(_ arguments: [String]) throws -> WriteResult {
 	return try JSONDecoder().decode(WriteResult.self, from: Data(run.output.utf8))
 }
 
+struct ShownReminder: Decodable, Equatable {
+	struct List: Decodable, Equatable {
+		let id: String
+		let name: String
+		let url: String
+	}
+
+	let completed: Bool
+	let id: String?
+	let list: List
+	let parentID: String?
+	let subtaskIDs: [String]
+	let title: String
+	let url: String?
+}
+
+struct ReminderResult: Decodable {
+	let change: String
+	let dryRun: Bool
+	let reminder: ShownReminder?
+	let reminders: [ShownReminder]?
+	let removedReminderCount: Int?
+}
+
+func shown(_ reference: String) throws -> [ShownReminder] {
+	let run = try liveRun(["show", reference, "--completed", "--json"])
+	try #require(run.status == 0, "show stopped with status \(run.status)")
+	return try JSONDecoder().decode([ShownReminder].self, from: Data(run.output.utf8))
+}
+
+func reminderWrite(_ arguments: [String]) throws -> ReminderResult {
+	let run = try liveRun(arguments + ["--json"])
+	try #require(run.status == 0, "\(run.errorOutput)")
+	return try JSONDecoder().decode(ReminderResult.self, from: Data(run.output.utf8))
+}
+
 private final class Ledger {
 	struct Entry: Codable {
 		let intent: Date
+		var list: String?
 		var id: String?
 		var outcome: String?
 	}
@@ -80,8 +117,8 @@ private final class Ledger {
 		)
 	}
 
-	func intend() throws {
-		entries.append(Entry(intent: Date()))
+	func intend(reminderIn list: String? = nil) throws {
+		entries.append(Entry(intent: Date(), list: list))
 		try save()
 	}
 
@@ -102,14 +139,64 @@ private final class Ledger {
 	}
 }
 
-struct TestList {
+final class TestList {
 	static let name = "reminders test"
 
 	let id: String
 	private let ledger: AnyObject
 	private let otherLists: Set<String>
+	private var added: Set<String> = []
 
 	var url: String { "x-apple-reminderkit://REMCDList/\(id)/contents" }
+
+	private init(id: String, ledger: AnyObject, otherLists: Set<String>) {
+		self.id = id
+		self.ledger = ledger
+		self.otherLists = otherLists
+	}
+
+	func add(_ title: String, subtaskOf parent: ShownReminder? = nil) throws -> ShownReminder {
+		let ledger = ledger as! Ledger
+		let before = try requireOwnedContents()
+		let parentID = parent?.id
+		try #require(parentID.map(added.contains) ?? true, "stopped: the parent is not a reminder of this test")
+		try ledger.intend(reminderIn: id)
+		do {
+			let target = parentID.map { ["--parent", $0] } ?? ["--list", id]
+			let result = try reminderWrite(["add", title] + target)
+			let reminder = try #require(result.reminder)
+			let reminderID = try #require(reminder.id)
+			try #require(result.change == "create" && !result.dryRun && reminder.title == title)
+			try #require(reminder.list.id == id && reminder.parentID == parentID)
+			try #require(before.allSatisfy { $0.id != reminderID }, "the add gave a reminder that existed before")
+			try ledger.record(id: reminderID)
+			try ledger.settle(id: reminderID, "created")
+			added.insert(reminderID)
+			return reminder
+		} catch {
+			if let now = try? shown(id), now.allSatisfy({ added.contains($0.id ?? "") }), now.count == before.count {
+				try ledger.settle(id: nil, "nothing was created")
+			}
+			throw error
+		}
+	}
+
+	@discardableResult
+	func requireOwnedContents() throws -> [ShownReminder] {
+		let named = try readLists().filter { Self.isTestName($0.name) }
+		try #require(named.map(\.id) == [id], "stopped: the lists with the test name changed")
+		try #require(named[0].group == nil, "stopped: the test list changed")
+		let members = try shown(id)
+		let unknown = members.count { member in
+			!added.contains(member.id ?? "") || member.list.id != id || member.completed
+				|| !member.subtaskIDs.allSatisfy(added.contains)
+		}
+		try #require(unknown == 0, "stopped: the test list has \(unknown) reminders that this test does not know")
+		try #require(named[0].incompleteCount == members.count, "stopped: the count of the test list differs")
+		let preview = try write(["lists", "delete", id, "--dry-run"])
+		try #require(preview.list.id == id && preview.removedReminderCount == members.count, "stopped: unknown contents")
+		return members
+	}
 
 	static func create() throws -> TestList {
 		let (ledger, others) = try prepare()
@@ -152,6 +239,12 @@ struct TestList {
 
 	func delete() throws {
 		if try readLists().contains(where: { $0.id == id || Self.isTestName($0.name) }) {
+			if try readLists().contains(where: { $0.id == id && $0.incompleteCount > 0 }) {
+				let members = try requireOwnedContents()
+				let result = try reminderWrite(["delete"] + members.reversed().compactMap(\.id))
+				try #require(result.removedReminderCount == members.count)
+				try #require(try requireOwnedContents().isEmpty, "the test reminders are still there")
+			}
 			try requireOwnedAndEmpty()
 			let deleted = try write(["lists", "delete", id, "--yes"])
 			try #require(deleted.change == "delete" && !deleted.dryRun && deleted.list.id == id)
