@@ -36,11 +36,43 @@ struct CommandFailure: Error {
 			}
 			message = "'\(reference)' matches \(lists.count) lists: \(matches.joined(separator: ", "))."
 			hint = "Use the full ID or the URL of one list, from 'reminders lists'."
+		case ReminderReferenceError.notFound(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No reminder matches '\(reference)'."
+			hint = "Run 'reminders show LIST' to see each reminder with its ID and URL."
+		case ReminderReferenceError.noListOrReminder(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No list or reminder matches '\(reference)'."
+			hint = "Run 'reminders lists' to see each list, and 'reminders show LIST' to see each reminder."
+		case ReminderReferenceError.ambiguous(let reference, let reminders):
+			code = "ambiguous"
+			exitCode = 1
+			let matches = reminders.map(\.id.uuidString).joined(separator: ", ")
+			message = "'\(reference)' matches \(reminders.count) reminders: \(matches)."
+			hint = "Use the full ID or the URL of one reminder, from 'reminders show LIST'."
+		case ReminderReferenceError.ambiguousListOrReminder(let reference, let ids):
+			code = "ambiguous"
+			exitCode = 1
+			let matches = ids.map(\.uuidString).joined(separator: ", ")
+			message = "'\(reference)' matches a list and a reminder, or more: \(matches)."
+			hint = "Use the full ID or the URL of one of them."
+		case ReminderPlacementError.parentIsSubtask(let subtask):
+			code = "usage"
+			exitCode = 1
+			message = "A subtask cannot have subtasks."
+			hint = "Use the parent of that subtask: reminders add TITLE --parent \(subtask.parentID?.uuidString ?? "REMINDER")"
+		case ReminderPlacementError.parentInAnotherList(let list):
+			code = "usage"
+			exitCode = 1
+			message = "The parent is in the list '\(ListOutput.singleLine(list.name))', not in the list that --list names."
+			hint = "Leave out --list: a subtask goes into the list of its parent."
 		case let change as UnconfirmedChange:
 			code = "unconfirmed-change"
 			exitCode = 4
 			message = "Reminders did not confirm the change: \(change.detail)"
-			hint = "Run 'reminders lists' to see the current state before you run the command again."
+			hint = "Run 'reminders lists' or 'reminders show LIST' to see the current state before you run the command again."
 		case RemindersAccessError.denied:
 			code = "permission-denied"
 			exitCode = 3

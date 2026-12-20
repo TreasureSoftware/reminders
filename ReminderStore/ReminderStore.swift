@@ -24,11 +24,23 @@ struct ReminderStore {
 		static let changeStorage = PrivateMethod(className: "REMListChangeItem", name: "storage", result: .object)
 		static let removeList = PrivateMethod(className: "REMListChangeItem", name: "removeFromParent", result: .nothing)
 		static let save = PrivateMethod(className: "REMSaveRequest", name: "saveSynchronouslyWithError:", result: .boolean)
+		static let reminderID = PrivateMethod(className: "REMReminderStorage", name: "objectID", result: .object)
+		static let reminderTitle = PrivateMethod(className: "REMReminderStorage", name: "titleAsString", result: .object)
+		static let reminderListID = PrivateMethod(className: "REMReminderStorage", name: "listID", result: .object)
+		static let reminderParentID = PrivateMethod(className: "REMReminderStorage", name: "parentReminderID", result: .object)
+		static let reminderCreation = PrivateMethod(className: "REMReminderStorage", name: "creationDate", result: .object)
+		static let reminderChange = PrivateMethod(className: "REMSaveRequest", name: "updateReminder:", result: .object)
+		static let newReminder = PrivateMethod(className: "REMSaveRequest", name: "addReminderWithTitle:toListChangeItem:", result: .object)
+		static let subtaskContext = PrivateMethod(className: "REMReminderChangeItem", name: "subtaskContext", result: .object)
+		static let newSubtask = PrivateMethod(className: "REMSaveRequest", name: "addReminderWithTitle:toReminderSubtaskContextChangeItem:", result: .object)
+		static let reminderChangeStorage = PrivateMethod(className: "REMReminderChangeItem", name: "storage", result: .object)
+		static let removeReminder = PrivateMethod(className: "REMReminderChangeItem", name: "removeFromList", result: .nothing)
 
 		static let all = [
 			accounts, defaultAccount, lists, reminders, listStorage, listID, listName, listIsGroup, listParentID, sublistContext,
 			sublists, reminderStorage, reminderIsCompleted, uuid, saveRequest, author, accountChange, listChange, newList,
-			changeStorage, removeList, save,
+			changeStorage, removeList, save, reminderID, reminderTitle, reminderListID, reminderParentID, reminderCreation,
+			reminderChange, newReminder, subtaskContext, newSubtask, reminderChangeStorage, removeReminder,
 		]
 	}
 
@@ -39,6 +51,11 @@ struct ReminderStore {
 		let name: String
 		let isGroup: Bool
 		let parentID: UUID?
+	}
+
+	private struct StoredReminder {
+		let object: NSObject
+		let reminder: Reminder
 	}
 
 	private static let frameworkPath = "/System/Library/PrivateFrameworks/ReminderKit.framework/ReminderKit"
@@ -94,6 +111,82 @@ struct ReminderStore {
 		let request = try newSaveRequest()
 		try Methods.removeList.send(to: Methods.listChange.object(from: request, passing: list.object))
 		try Methods.save.confirm(on: request)
+	}
+
+	func reminders() throws -> [Reminder] {
+		try storedReminders().map(\.reminder)
+	}
+
+	func addReminder(titled title: String, toListWithID listID: UUID) throws -> UUID {
+		let list = try storedList(withID: listID)
+		guard !list.isGroup else { throw ReminderStoreError(detail: "a group cannot take a reminder") }
+		let request = try newSaveRequest()
+		let listChange = try Methods.listChange.object(from: request, passing: list.object)
+		let added = try Methods.newReminder.object(from: request, passing: title as NSString, listChange)
+		return try save(added, with: request)
+	}
+
+	func addSubtask(titled title: String, toReminderWithID parentID: UUID) throws -> UUID {
+		guard let parent = try storedReminders().first(where: { $0.reminder.id == parentID }) else {
+			throw ReminderStoreError(detail: "the parent is gone, so nothing was changed")
+		}
+		let request = try newSaveRequest()
+		let parentChange = try Methods.reminderChange.object(from: request, passing: parent.object)
+		guard let context = try Methods.subtaskContext.object(from: parentChange) else {
+			throw ReminderStoreError(detail: "\(Methods.subtaskContext.description) gave no result")
+		}
+		let added = try Methods.newSubtask.object(from: request, passing: title as NSString, context)
+		return try save(added, with: request)
+	}
+
+	func deleteReminders(withIDs ids: [UUID]) throws {
+		let stored = try storedReminders()
+		let targets = ids.compactMap { id in stored.first { $0.reminder.id == id } }
+		let chosen = Set(ids)
+		let allFound = targets.count == ids.count
+		let allSubtasksChosen = stored.allSatisfy { other in
+			chosen.contains(other.reminder.id) || !(other.reminder.parentID.map(chosen.contains) ?? false)
+		}
+		guard allFound, allSubtasksChosen else {
+			throw ReminderStoreError(detail: "the reminders changed before the delete, so nothing was deleted")
+		}
+		let request = try newSaveRequest()
+		for target in targets.reversed() {
+			try Methods.removeReminder.send(to: Methods.reminderChange.object(from: request, passing: target.object))
+		}
+		try Methods.save.confirm(on: request)
+	}
+
+	private func storedReminders() throws -> [StoredReminder] {
+		let listIDs = try storedLists().filter { !$0.isGroup }.map(\.objectID)
+		return try objects(in: Methods.reminders.fetch(from: store, passing: listIDs as NSArray)).map(storedReminder)
+	}
+
+	private func storedReminder(from object: NSObject) throws -> StoredReminder {
+		let stored = try storage(of: object, by: Methods.reminderStorage)
+		guard let objectID = try Methods.reminderID.object(from: stored),
+			let listID = try Methods.reminderListID.object(from: stored)
+		else {
+			throw ReminderStoreError(detail: "a reminder has no ID or no list")
+		}
+		let reminder = Reminder(
+			id: try uuid(of: objectID),
+			title: try Methods.reminderTitle.object(from: stored) as? String ?? "",
+			listID: try uuid(of: listID),
+			parentID: try Methods.reminderParentID.object(from: stored).map(uuid),
+			isCompleted: try Methods.reminderIsCompleted.boolean(from: stored),
+			created: try Methods.reminderCreation.object(from: stored) as? Date ?? .distantPast
+		)
+		return StoredReminder(object: object, reminder: reminder)
+	}
+
+	private func save(_ added: NSObject, with request: NSObject) throws -> UUID {
+		guard let objectID = try Methods.reminderID.object(from: storage(of: added, by: Methods.reminderChangeStorage)) else {
+			throw ReminderStoreError(detail: "a new reminder has no ID")
+		}
+		let id = try uuid(of: objectID)
+		try Methods.save.confirm(on: request)
+		return id
 	}
 
 	private static func loadFramework() -> Bool {

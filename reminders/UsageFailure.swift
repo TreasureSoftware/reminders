@@ -129,7 +129,7 @@ enum UsageFailure {
 		command(named: verb) == nil ? " This version does not have \(verb) yet." : ""
 	}
 
-	private static func isNumberInList(_ word: String) -> Bool {
+	static func isNumberInList(_ word: String) -> Bool {
 		!word.isEmpty && word.count < 8 && word.allSatisfy { $0.isASCII && $0.isNumber }
 	}
 

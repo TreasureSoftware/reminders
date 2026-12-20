@@ -11,7 +11,10 @@ struct Reminders: ParsableCommand {
 			  reminders lists --json
 			  reminders lists create Groceries
 			  reminders lists delete Groceries --dry-run
+			  reminders show Groceries --completed
+			  reminders add "Buy milk" --list Groceries
+			  reminders delete 1A2B3C4D --dry-run
 			""",
-		subcommands: [Lists.self]
+		subcommands: [Lists.self, Show.self, Add.self, DeleteReminders.self]
 	)
 }

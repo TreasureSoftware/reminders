@@ -71,7 +71,7 @@ enum ListOutput {
 		fields.map(singleLine).joined(separator: "\t")
 	}
 
-	private static func encoded(_ value: some Encodable) throws -> String {
+	static func encoded(_ value: some Encodable) throws -> String {
 		let encoder = JSONEncoder()
 		encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
 		return String(decoding: try encoder.encode(value), as: UTF8.self)

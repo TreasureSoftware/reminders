@@ -10,9 +10,6 @@ struct UnconfirmedChange: Error, Equatable {
 }
 
 extension ReminderList {
-	private static let urlStart = "x-apple-reminderkit://remcdlist/"
-	private static let shortestPrefix = 8
-
 	static func resolve(_ reference: String, in lists: [ReminderList]) throws -> ReminderList {
 		let matches = matches(of: reference, in: lists)
 		guard let match = matches.first else { throw ListReferenceError.notFound(reference) }
@@ -20,18 +17,12 @@ extension ReminderList {
 		return match
 	}
 
-	private static func matches(of reference: String, in lists: [ReminderList]) -> [ReminderList] {
-		if reference.lowercased().hasPrefix(urlStart) {
-			var path = reference.dropFirst(urlStart.count)
-			if path.lowercased().hasSuffix("/contents") {
-				path = path.dropLast("/contents".count)
-			}
-			let id = UUID(uuidString: String(path))
+	static func matches(of reference: String, in lists: [ReminderList]) -> [ReminderList] {
+		let parsed = ObjectReference(reference, urlKind: "REMCDList")
+		if parsed.isURL {
+			let id = parsed.id(inURLEndingWith: "/contents")
 			return lists.filter { $0.id == id }
 		}
-		let prefix = reference.uppercased()
-		return lists.filter { list in
-			list.name == reference || (prefix.count >= shortestPrefix && list.id.uuidString.hasPrefix(prefix))
-		}
+		return lists.filter { $0.name == reference || parsed.isPrefix(of: $0.id) }
 	}
 }

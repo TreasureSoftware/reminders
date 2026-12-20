@@ -120,9 +120,31 @@ struct CommandLineTests {
 	}
 
 	@Test func doesNotTreatAListOptionAsASecondArgumentOfAdd() throws {
-		let run = try refused(["add", "Buy milk", "--list", "Groceries"])
+		let run = try refused(["add", "Buy milk", "--list", "Groceries", "--nope"])
 
-		#expect(run.errorOutput.contains("no command 'add'"), "\(run.errorOutput)")
+		#expect(run.errorOutput.contains("no option --nope"), "\(run.errorOutput)")
+	}
+
+	@Test(arguments: [
+		(["help", "add"], ["--list", "--parent", "--dry-run"]),
+		(["help", "show"], ["--completed", "--json"]),
+		(["help", "delete"], ["--dry-run", "--json"]),
+	])
+	func explainsHowToUseAReminderCommand(arguments: [String], options: [String]) throws {
+		let run = try BuiltTool.run(arguments)
+
+		#expect(run.status == 0)
+		#expect(run.output.contains("USAGE: reminders \(arguments[1])"), "\(run.output)")
+		for option in options {
+			#expect(run.output.contains(option), "\(option)")
+		}
+	}
+
+	@Test(arguments: [["add"], ["show"], ["delete"]])
+	func refusesAReminderCommandWithNoArgument(arguments: [String]) throws {
+		let run = try refused(arguments)
+
+		#expect(run.errorOutput.contains("reminders \(arguments[0]) --help"), "\(run.errorOutput)")
 	}
 
 	@Test(arguments: [

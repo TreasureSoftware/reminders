@@ -19,7 +19,7 @@ struct Lists: ParsableCommand {
 		}
 	}
 
-	private static func read(from store: ReminderStore) throws -> [ReminderList] {
+	static func read(from store: ReminderStore) throws -> [ReminderList] {
 		let lists = try store.lists()
 		try ReminderList.requireEveryList(RemindersAccess.listIdentifiers(), in: lists)
 		return lists
@@ -108,7 +108,7 @@ struct Lists: ParsableCommand {
 	}
 }
 
-private func connect() throws -> ReminderStore {
+func connect() throws -> ReminderStore {
 	try RemindersAccess.requireFullAccess()
 	return try ReminderStore()
 }
