@@ -16,6 +16,12 @@ enum OwnershipRefusal: Error, Equatable {
 	case ambiguousFixture
 	case brokenRelationship
 	case sourceDiffers
+	case attachmentCommand
+	case attachmentUnproven
+	case attachmentReference
+	case attachmentChange
+	case unexpectedOutcome
+	case destructiveProbe
 }
 
 enum TemplateSource {
@@ -55,20 +61,48 @@ final class WriteGate: Sendable {
 		stopped.withLock { $0 = true }
 	}
 
-	func authorize(_ arguments: [String], revalidate: (() throws -> Void)?) throws {
-		guard Self.isMutation(arguments) else { return }
-		guard !isStopped else { throw OwnershipRefusal.stopped }
-		guard let revalidate else {
-			stop()
-			throw OwnershipRefusal.notRevalidated
-		}
+	func stopping<Value>(_ body: () throws -> Value) throws -> Value {
 		do {
-			try revalidate()
+			return try body()
 		} catch {
 			stop()
 			throw error
 		}
-		guard !isStopped else { throw OwnershipRefusal.stopped }
+	}
+
+	static func canRemove(_ arguments: [String]) -> Bool {
+		guard isMutation(arguments), let command = arguments.first else { return false }
+		if ["delete", "complete", "uncomplete"].contains(command) || arguments.contains("--yes") {
+			return true
+		}
+		return command == "attachments" && arguments.contains("delete")
+	}
+
+	func refuseRemoval(_ arguments: [String]) throws {
+		guard !Self.canRemove(arguments) else {
+			stop()
+			throw OwnershipRefusal.destructiveProbe
+		}
+	}
+
+	func authorize(
+		_ arguments: [String],
+		revalidate: (() throws -> Void)?,
+		attachment: (() throws -> AttachmentEvidence)? = nil
+	) throws {
+		let writes = Self.isMutation(arguments)
+		if writes {
+			guard !isStopped else { throw OwnershipRefusal.stopped }
+			guard let revalidate else {
+				stop()
+				throw OwnershipRefusal.notRevalidated
+			}
+			try stopping(revalidate)
+		}
+		try stopping { try AttachmentWriteGuard.require(arguments, evidence: attachment) }
+		if writes {
+			guard !isStopped else { throw OwnershipRefusal.stopped }
+		}
 	}
 
 	static func isMutation(_ arguments: [String]) -> Bool {
@@ -101,7 +135,98 @@ final class WriteGate: Sendable {
 	}
 }
 
+enum AttachmentEdit: Equatable {
+	case attaching(Int)
+	case removing(String)
+}
+
+extension Ledger {
+	@discardableResult
+	func accept<Value>(
+		_ outcome: String,
+		id: String? = nil,
+		stopping gate: WriteGate,
+		proving proof: () throws -> Value
+	) throws -> Value {
+		let value = try gate.stopping(proof)
+		try settle(id: id, outcome)
+		return value
+	}
+}
+
+private extension ShownReminder.Attachment {
+	func isNew(beside known: Set<String>) -> Bool {
+		guard let id, UUID(uuidString: id) != nil, !known.contains(id) else { return false }
+		return !name.isEmpty && url?.hasSuffix(id) == true
+	}
+}
+
+private func requireNewAttachments(
+	_ count: Int,
+	in made: [ShownReminder.Attachment],
+	beside known: Set<String>
+) throws {
+	guard made.count == count, Set(made.compactMap(\.id)).count == count,
+		made.allSatisfy({ $0.isNew(beside: known) })
+	else { throw OwnershipRefusal.attachmentChange }
+}
+
+enum AddedReminder {
+	static func require(_ made: ShownReminder, matches arguments: [String], known: Set<String>) throws {
+		guard arguments.count >= 2, arguments[0] == "add" else { throw OwnershipRefusal.ambiguousFixture }
+		var values: [String: String] = [:]
+		var attached = 0
+		var flagged = false
+		var rest = arguments.dropFirst(2)
+		while let option = rest.popFirst() {
+			if option == "--flagged" {
+				flagged = true
+				continue
+			}
+			guard ["--list", "--attach", "--notes", "--priority", "--url"].contains(option), let value = rest.popFirst()
+			else { throw OwnershipRefusal.ambiguousFixture }
+			if option == "--attach" {
+				attached += 1
+			} else {
+				guard values.updateValue(value, forKey: option) == nil else { throw OwnershipRefusal.ambiguousFixture }
+			}
+		}
+		guard made.title == arguments[1], made.list.id == values["--list"], made.notes == values["--notes"],
+			made.link == values["--url"], made.priority == values["--priority"] ?? "none", made.flagged == flagged,
+			!made.completed, made.due == nil, made.repeatRule == nil, made.location == nil, made.section == nil,
+			made.parentID == nil, made.subtaskIDs.isEmpty, made.tags.isEmpty
+		else { throw OwnershipRefusal.reminderContent }
+		try requireNewAttachments(attached, in: made.attachments, beside: known)
+	}
+}
+
 enum OwnedReminders {
+	static func require(
+		_ after: [String: ShownReminder],
+		follows before: [String: ShownReminder],
+		applying edit: AttachmentEdit,
+		to id: String,
+		outside: Set<String>
+	) throws {
+		try require(after, follows: before, changing: [id])
+		guard let old = before[id], let new = after[id] else { throw OwnershipRefusal.reminderSet }
+		var expected = old
+		expected.attachments = new.attachments
+		guard expected == new else { throw OwnershipRefusal.reminderContent }
+		switch edit {
+		case let .attaching(count):
+			let known = Set(before.values.flatMap { $0.attachments.compactMap(\.id) }).union(outside)
+			guard old.attachments.allSatisfy(new.attachments.contains),
+				new.attachments.count == old.attachments.count + count
+			else { throw OwnershipRefusal.attachmentChange }
+			try requireNewAttachments(count, in: new.attachments.filter { !old.attachments.contains($0) }, beside: known)
+		case let .removing(removed):
+			guard old.attachments.contains(where: { $0.id == removed }),
+				new.attachments == old.attachments.filter({ $0.id != removed })
+			else { throw OwnershipRefusal.attachmentChange }
+		}
+	}
+
 	static func require(
 		_ after: [String: ShownReminder],
 		follows before: [String: ShownReminder],

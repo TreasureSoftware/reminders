@@ -17,7 +17,7 @@ private func requireFailure(
 	exit: Int32 = 1,
 	code: String
 ) throws -> [String: String] {
-	let run = try list.runWithoutChange(arguments + ["--json"])
+	let run = try list.runWithoutChange(arguments + ["--json"]) { $0.refuses(exit, code: code) }
 	#expect(run.status == exit, "\(arguments)")
 	#expect(run.output.isEmpty, "\(arguments)")
 	let failure = try errorObject(of: run)
@@ -98,15 +98,15 @@ extension LiveListsTests {
 		)
 
 		_ = try requireFailure(["add", "reminders test nested", "--parent", childID], in: list, code: "usage")
-		_ = try requireFailure(["add", "reminders test lost", "--parent", absent], in: list, code: "not-found")
-		_ = try requireFailure(["add", "reminders test lost", "--list", absent], in: list, code: "not-found")
+		_ = try requireFailure(["add", "reminders test lost", "--parent", absent, "--dry-run"], in: list, code: "not-found")
+		_ = try requireFailure(["add", "reminders test lost", "--list", absent, "--dry-run"], in: list, code: "not-found")
 		let planned = try reminderWrite(["add", "reminders test planned", "--parent", parentID, "--dry-run"])
 		#expect(planned.dryRun && planned.reminder?.id == nil && planned.reminder?.parentID == parentID)
 		let plannedDelete = try reminderWrite(["delete", parentID, "--dry-run"])
 		#expect(plannedDelete.dryRun && plannedDelete.removedReminderCount == 3)
 		#expect(plannedDelete.reminders?.map(\.id) == [parentID, childID, secondID])
-		_ = try requireFailure(["delete", childID, absent], in: list, code: "not-found")
-		_ = try requireFailure(["delete", childID, "2"], in: list, code: "usage")
+		_ = try requireFailure(["delete", childID, absent, "--dry-run"], in: list, code: "not-found")
+		_ = try requireFailure(["delete", childID, "2", "--dry-run"], in: list, code: "usage")
 		#expect(try list.requireOwnedContents() == members)
 
 		let single = try list.delete([childURL])
@@ -117,7 +117,7 @@ extension LiveListsTests {
 		#expect(afterSingle.map(\.title) == [parent.title, second.title, sibling.title])
 		#expect(afterSingle[0].subtaskIDs == [secondID])
 		#expect(afterSingle[2] == members[3])
-		_ = try requireFailure(["delete", childID], in: list, code: "not-found")
+		_ = try requireFailure(["delete", childID, "--dry-run"], in: list, code: "not-found")
 
 		let batch = try list.delete([parentID, siblingID, parentID])
 		#expect(batch.removedReminderCount == 3)

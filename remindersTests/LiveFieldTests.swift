@@ -25,7 +25,7 @@ private func day(after days: Int) -> String {
 }
 
 private func refusal(_ arguments: [String], in space: TestSpace, code: String = "usage") throws {
-	let run = try space.runWithoutChange(arguments + ["--json"])
+	let run = try space.runWithoutChange(arguments + ["--json"]) { $0.refuses(1, code: code) }
 	#expect(run.status == 1, "\(arguments)")
 	#expect(run.output.isEmpty, "\(arguments)")
 	#expect(try errorObject(of: run)["error"] == code, "\(arguments)")
@@ -153,7 +153,7 @@ extension LiveListsTests {
 		let preview = try reminderWrite(["complete", siblingID, "--dry-run"])
 		#expect(preview.dryRun && preview.change == "complete" && preview.changedReminderCount == 1)
 		#expect(try !reminder(siblingID).completed)
-		try refusal(["complete", siblingID, "00000000-0000-4000-8000-000000000000"], in: space, code: "not-found")
+		try refusal(["complete", siblingID, "00000000-0000-4000-8000-000000000000", "--dry-run"], in: space, code: "not-found")
 		try space.requireOwned()
 
 		let done = try space.changed([siblingID], ["complete", siblingID, siblingID])

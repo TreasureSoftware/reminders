@@ -13,7 +13,7 @@ private func refusal(
 	exit: Int32 = 1,
 	code: String
 ) throws -> [String: String] {
-	let run = try space.runWithoutChange(arguments + ["--json"])
+	let run = try space.runWithoutChange(arguments + ["--json"]) { $0.refuses(exit, code: code) }
 	#expect(run.status == exit, "\(arguments)")
 	#expect(run.output.isEmpty, "\(arguments)")
 	let failure = try errorObject(of: run)
@@ -101,7 +101,7 @@ extension LiveListsTests {
 		#expect(try row(otherID).group == nil)
 		#expect(try shownList(otherID) == members)
 		#expect(try !readGroups().contains { $0.id == group })
-		_ = try refusal(["groups", "delete", group, "--yes"], in: space, code: "not-found")
+		_ = try refusal(["groups", "delete", group, "--yes", "--dry-run"], in: space, code: "not-found")
 		try space.requireOwned()
 		try space.requireOutsideUnchanged()
 		try space.dismantle()
@@ -223,7 +223,7 @@ extension LiveListsTests {
 		#expect(kept.list.id == home && kept.section == nil && kept.title == two.title)
 		#expect(try reminder(threeID).section?.id == later)
 		#expect(try reminder(oneID).section?.id == far)
-		_ = try refusal(["sections", "delete", soon, "--yes"], in: space, code: "not-found")
+		_ = try refusal(["sections", "delete", soon, "--yes", "--dry-run"], in: space, code: "not-found")
 		try space.requireOwned()
 		try space.requireOutsideUnchanged()
 		try space.dismantle()

@@ -129,7 +129,9 @@ extension LiveListsTests {
 			as: SmartListResult.self
 		)
 		#expect(again.change == "none" && again.smartList.id == narrow)
-		let other = try space.runWithoutChange(["smart-lists", "create", "reminders test narrow", "--flagged", "--json"])
+		let other = try space.runWithoutChange(["smart-lists", "create", "reminders test narrow", "--flagged", "--json"]) {
+			$0.refuses(1, code: nil)
+		}
 		#expect(other.status == 1 && other.output.isEmpty)
 		#expect(try readSmartLists().filter { $0.name == "reminders test narrow" }.map(\.id) == [narrow])
 
@@ -145,7 +147,9 @@ extension LiveListsTests {
 
 		let owned = [match, unflagged, elsewhere, untagged, later]
 		let before = try owned.map(reminder)
-		let refused = try space.runWithoutChange(["smart-lists", "delete", narrow, "--json"])
+		let refused = try space.runWithoutChange(["smart-lists", "delete", narrow, "--json"]) {
+			$0.refuses(2, code: "confirmation-required")
+		}
 		#expect(refused.status == 2 && refused.output.isEmpty)
 		#expect(try errorObject(of: refused)["error"] == "confirmation-required")
 		#expect(refused.errorOutput.contains("--yes") && refused.errorOutput.contains("--dry-run"))
@@ -155,7 +159,9 @@ extension LiveListsTests {
 		_ = try space.deleteSmartList(narrow)
 		#expect(try readSmartLists().allSatisfy { $0.id != narrow })
 		#expect(try owned.map(reminder) == before)
-		let gone = try space.runWithoutChange(["smart-lists", "delete", narrow, "--yes", "--json"])
+		let gone = try space.runWithoutChange(["smart-lists", "delete", narrow, "--yes", "--dry-run", "--json"]) {
+			$0.refuses(1, code: "not-found")
+		}
 		#expect(gone.status == 1)
 		#expect(try errorObject(of: gone)["error"] == "not-found")
 

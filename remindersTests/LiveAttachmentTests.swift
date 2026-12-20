@@ -12,28 +12,27 @@ private struct SavedAttachment: Decodable {
 	let path: String?
 }
 
-private struct ListedAttachment: Decodable {
-	let id: String?
-	let name: String
-	let reminderID: String
-	let url: String?
-}
+private let absent = "00000000-0000-4000-8000-000000000000"
 
-private func listed(of reminderID: String) throws -> [ListedAttachment] {
-	try liveResult(["attachments"], as: [ListedAttachment].self).filter { $0.reminderID == reminderID }
+private func listed(of reminderID: String) throws -> [ShownAttachmentRow] {
+	try liveResult(["attachments"], as: [ShownAttachmentRow].self).filter { $0.reminderID == reminderID }
 }
 
 private func refusal(_ arguments: [String], in space: TestSpace, code: String) throws {
-	let run = try space.runWithoutChange(arguments + ["--json"])
-	#expect(run.status == 1, "\(arguments)")
-	#expect(run.output.isEmpty, "\(arguments)")
-	#expect(try errorObject(of: run)["error"] == code, "\(arguments)")
+	_ = try space.runWithoutChange(arguments + ["--json"]) { $0.refuses(1, code: code) }
+}
+
+private func preview(_ arguments: [String], in space: TestSpace) throws -> SavedAttachment {
+	let run = try space.runWithoutChange(arguments + ["--dry-run", "--json"]) { $0.status == 0 }
+	try #require(run.status == 0, "\(run.errorOutput)")
+	return try JSONDecoder().decode(SavedAttachment.self, from: Data(run.output.utf8))
 }
 
 extension LiveListsTests {
 	@Test func anImageIsAttachedOnAddAndEditSavedWithTheSameBytesAndDeleted() throws {
 		let images = try SyntheticImages()
-		defer { images.remove() }
+		var isFinished = false
+		defer { images.finish(done: isFinished) }
 		let first = try images.image("first.png", width: 64, height: 48)
 		let second = try images.image("second.jpg", as: .jpeg, width: 32, height: 32)
 		let words = try images.file("words.png", holding: Data("not an image".utf8))
@@ -56,7 +55,7 @@ extension LiveListsTests {
 		#expect(!added.attachments[0].name.isEmpty)
 		#expect(try reminder(id) == added)
 
-		#expect(try space.change([id], ["edit", id, "--attach", second.path]).status == 0)
+		try space.attach(second.path, to: id)
 		let both = try reminder(id)
 		try #require(both.attachments.count == 2)
 		#expect(both.attachments.contains(added.attachments[0]))
@@ -64,14 +63,17 @@ extension LiveListsTests {
 		#expect(both.priority == added.priority && both.flagged == added.flagged && both.list == added.list)
 		#expect(try listed(of: id).compactMap(\.id).sorted() == both.attachments.compactMap(\.id).sorted())
 
-		try refusal(["attachments", "delete", "00000000-0000-4000-8000-000000000000"], in: space, code: "not-found")
+		try refusal(["attachments", "delete", absent, "--dry-run"], in: space, code: "not-found")
 
 		let save = ["attachments", "save", firstID, "--to", folder.path]
-		let preview = try liveResult(save + ["--dry-run"], as: SavedAttachment.self)
-		#expect(preview.change == "save" && preview.dryRun)
+		let unwritten = try preview(save, in: space)
+		#expect(unwritten.change == "save" && unwritten.dryRun)
 		#expect(try images.contents(of: folder).isEmpty)
+		try space.requireOwned()
 
-		let run = try space.runWithoutChange(save + ["--json"])
+		let run = try space.runWithoutChange(save + ["--json"]) {
+			$0.status == 0 || $0.refuses(3, code: "attachment-read-denied")
+		}
 		if run.status == 0 {
 			print(#"{"attachmentRead":"allowed"}"#)
 			let saved = try JSONDecoder().decode(SavedAttachment.self, from: Data(run.output.utf8))
@@ -82,30 +84,23 @@ extension LiveListsTests {
 			#expect(try images.contents(of: folder) == [added.attachments[0].name])
 			try refusal(save, in: space, code: "file-exists")
 		} else {
-			let failure = try errorObject(of: run)["error"]
-			try #require(run.status == 3 && failure == "attachment-read-denied")
 			print(#"{"attachmentRead":"denied"}"#)
 			#expect(try images.contents(of: folder).isEmpty)
 		}
 
-		let unsaved = try reminderDeletePreview(firstID)
+		let unsaved = try preview(["attachments", "delete", firstID], in: space)
 		#expect(unsaved.change == "delete" && unsaved.dryRun)
 		#expect(try reminder(id) == both)
+		try space.requireOwned()
 
-		#expect(try space.change([id], ["attachments", "delete", firstID]).status == 0)
+		try space.deleteAttachment(firstID, of: id)
 		let left = try reminder(id)
-		#expect(left.attachments == both.attachments.filter { $0.id != firstID })
-		#expect(left.title == added.title && left.notes == added.notes && left.link == added.link)
-		#expect(left.priority == added.priority && left.flagged == added.flagged && left.list == added.list)
 		#expect(try listed(of: id).compactMap(\.id) == left.attachments.compactMap(\.id))
-		try refusal(["attachments", "delete", firstID], in: space, code: "not-found")
+		try refusal(["attachments", "delete", firstID, "--dry-run"], in: space, code: "not-found")
 
 		try space.requireOwned()
 		try space.requireOutsideUnchanged()
 		try space.dismantle()
-	}
-
-	private func reminderDeletePreview(_ attachmentID: String) throws -> SavedAttachment {
-		try liveResult(["attachments", "delete", attachmentID, "--dry-run"])
+		isFinished = true
 	}
 }

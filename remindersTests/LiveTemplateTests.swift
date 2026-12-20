@@ -8,7 +8,7 @@ private let sectionName = "reminders test section"
 private let templateName = "reminders test template"
 
 private func refusal(_ arguments: [String], in space: TestSpace, exit: Int32 = 1, code: String) throws {
-	let run = try space.runWithoutChange(arguments + ["--json"])
+	let run = try space.runWithoutChange(arguments + ["--json"]) { $0.refuses(exit, code: code) }
 	#expect(run.status == exit)
 	#expect(run.output.isEmpty)
 	#expect(try errorObject(of: run)["error"] == code)
@@ -81,8 +81,12 @@ extension LiveListsTests {
 		#expect(try readTemplates().allSatisfy { $0.id != template })
 		#expect(try shownList(source) == edited)
 		#expect(try shownList(copy) == changedCopy)
-		try refusal(["templates", "delete", template, "--yes"], in: space, code: "not-found")
-		try refusal(["lists", "create", "reminders test missing", "--template", template], in: space, code: "not-found")
+		try refusal(["templates", "delete", template, "--yes", "--dry-run"], in: space, code: "not-found")
+		try refusal(
+			["lists", "create", "reminders test missing", "--template", template, "--dry-run"],
+			in: space,
+			code: "not-found"
+		)
 		#expect(try readLists().allSatisfy { $0.name != "reminders test missing" })
 
 		try space.dismantle()

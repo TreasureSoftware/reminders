@@ -476,20 +476,58 @@ final class TestSpace {
 		}
 	}
 
-	func runWithoutChange(_ arguments: [String]) throws -> ToolRun {
-		guard WriteGate.isMutation(arguments) else { return try liveRun(arguments) }
+	func runWithoutChange(_ arguments: [String], expecting isExpected: (ToolRun) -> Bool) throws -> ToolRun {
+		try WriteGate.live.refuseRemoval(arguments)
+		guard WriteGate.isMutation(arguments) else { return try liveRun(arguments, attachment: attachmentEvidence) }
 		try ledger.requireSettledChanges()
 		try ledger.intend(kind: "no change")
-		let run = try liveRun(arguments, revalidating: requireObjects)
-		try requireObjects()
-		try ledger.settle(id: nil, "nothing changed")
+		let run = try liveRun(arguments, revalidating: requireObjects, attachment: attachmentEvidence)
+		try ledger.accept("nothing changed", stopping: .live) {
+			try requireObjects()
+			guard isExpected(run) else { throw OwnershipRefusal.unexpectedOutcome }
+		}
 		return run
 	}
 
 	func resultWithoutChange<Result: Decodable>(_ arguments: [String], as type: Result.Type = Result.self) throws -> Result {
-		let run = try runWithoutChange(arguments + ["--json"])
+		let run = try runWithoutChange(arguments + ["--json"]) { $0.reportsNoChange }
 		try #require(run.status == 0, "\(arguments): \(run.errorOutput)")
 		return try JSONDecoder().decode(Result.self, from: Data(run.output.utf8))
+	}
+
+	private var outsideAttachments: Set<String> {
+		Set(outside.contents.values.flatMap { $0.reminders.flatMap { $0.attachments.compactMap(\.id) } })
+	}
+
+	private func attachmentEvidence() throws -> AttachmentEvidence {
+		try requireObjects()
+		return AttachmentEvidence(
+			listed: try liveResult(["attachments"]),
+			owned: contents,
+			outside: outsideAttachments
+		)
+	}
+
+	func attach(_ path: String, to reminderID: String) throws {
+		try changeAttachments(of: reminderID, ["edit", reminderID, "--attach", path], .attaching(1))
+	}
+
+	func deleteAttachment(_ attachmentID: String, of reminderID: String) throws {
+		try changeAttachments(of: reminderID, ["attachments", "delete", attachmentID], .removing(attachmentID))
+	}
+
+	private func changeAttachments(of reminderID: String, _ arguments: [String], _ edit: AttachmentEdit) throws {
+		try #require(reminders.contains(reminderID), "stopped: the reminder is not a reminder of this test")
+		try ledger.requireSettledChanges()
+		try ledger.intend(kind: "attachment")
+		let run = try liveRun(arguments + ["--json"], revalidating: requireObjects, attachment: attachmentEvidence)
+		try ledger.accept("done", stopping: .live) {
+			guard run.status == 0 else { throw OwnershipRefusal.unexpectedOutcome }
+			let after = try members()
+			try OwnedReminders.require(after, follows: contents, applying: edit, to: reminderID, outside: outsideAttachments)
+			contents = after
+			try requireObjects()
+		}
 	}
 
 	func createGroup(_ name: String) throws -> String {
@@ -549,12 +587,18 @@ final class TestSpace {
 		try #require(result.change == "create" && !result.dryRun && reminder.title == title)
 		try #require(lists[reminder.list.id] != nil && before[id] == nil && !outside.holds(reminder: id))
 		try record(id)
-		let after = try members()
-		let parents = Set([reminder.parentID].compactMap(\.self))
-		try OwnedReminders.require(after, follows: before, changing: parents, adding: [id])
-		contents = after
-		try requireObjects()
-		try ledger.settle(id: id, "created")
+		try ledger.accept("created", id: id, stopping: .live) {
+			let after = try members()
+			let parents = Set([reminder.parentID].compactMap(\.self))
+			try OwnedReminders.require(after, follows: before, changing: parents, adding: [id])
+			if target.contains(where: { $0.hasPrefix("--attach") }) {
+				let made = try #require(after[id])
+				let known = Set(before.values.flatMap { $0.attachments.compactMap(\.id) }).union(outsideAttachments)
+				try AddedReminder.require(made, matches: ["add", title] + target, known: known)
+			}
+			contents = after
+			try requireObjects()
+		}
 		return reminder
 	}
 
@@ -585,6 +629,10 @@ final class TestSpace {
 		alsoRevalidating: (() throws -> Void)? = nil
 	) throws -> ToolRun {
 		try #require(reminderIDs.allSatisfy(reminders.contains), "stopped: a reminder is not a reminder of this test")
+		try #require(
+			arguments.first != "attachments" && !arguments.contains { $0.hasPrefix("--attach") },
+			"stopped: an attachment change needs its own proof"
+		)
 		try ledger.requireSettledChanges()
 		let before = contents
 		let command = arguments + ["--json"]

@@ -28,8 +28,13 @@ struct WriteResult: Decodable {
 	let removedReminderCount: Int
 }
 
-func liveRun(_ arguments: [String], revalidating: (() throws -> Void)? = nil, gate: WriteGate = .live) throws -> ToolRun {
-	try gate.authorize(arguments, revalidate: revalidating)
+func liveRun(
+	_ arguments: [String],
+	revalidating: (() throws -> Void)? = nil,
+	attachment: (() throws -> AttachmentEvidence)? = nil,
+	gate: WriteGate = .live
+) throws -> ToolRun {
+	try gate.authorize(arguments, revalidate: revalidating, attachment: attachment)
 	return try BuiltTool.run(arguments, timeLimit: 90)
 }
 
@@ -97,7 +102,7 @@ struct ShownReminder: Decodable, Equatable {
 		case repeatRule = "repeat"
 	}
 
-	let attachments: [Attachment]
+	var attachments: [Attachment]
 	let completed: Bool
 	let due: String?
 	let flagged: Bool
@@ -167,6 +172,20 @@ func liveResult<Result: Decodable>(
 
 func reminderWrite(_ arguments: [String], revalidating: (() throws -> Void)? = nil) throws -> ReminderResult {
 	try liveResult(arguments, revalidating: revalidating)
+}
+
+extension ToolRun {
+	func refuses(_ status: Int32, code: String?) -> Bool {
+		guard self.status == status, output.isEmpty else { return false }
+		guard let code else { return true }
+		let failure = try? JSONSerialization.jsonObject(with: Data(errorOutput.utf8)) as? [String: String]
+		return failure?["error"] == code
+	}
+
+	var reportsNoChange: Bool {
+		let result = try? JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any]
+		return status == 0 && result?["change"] as? String == "none"
+	}
 }
 
 final class Ledger {
@@ -333,13 +352,16 @@ final class TestList {
 		try ledger.settle(id: nil, "done")
 	}
 
-	func runWithoutChange(_ arguments: [String]) throws -> ToolRun {
+	func runWithoutChange(_ arguments: [String], expecting isExpected: (ToolRun) -> Bool) throws -> ToolRun {
+		try WriteGate.live.refuseRemoval(arguments)
 		guard WriteGate.isMutation(arguments) else { return try liveRun(arguments) }
 		try ledger.requireSettledChanges()
 		try ledger.intend(kind: "no change")
 		let run = try liveRun(arguments, revalidating: requireExpectedState)
-		try requireExpectedState()
-		try ledger.settle(id: nil, "nothing changed")
+		try ledger.accept("nothing changed", stopping: .live) {
+			try requireExpectedState()
+			guard isExpected(run) else { throw OwnershipRefusal.unexpectedOutcome }
+		}
 		return run
 	}
 

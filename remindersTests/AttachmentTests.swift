@@ -16,6 +16,20 @@ struct SyntheticImages {
 		try? FileManager.default.removeItem(at: folder)
 	}
 
+	@discardableResult
+	func finish(done: Bool, gate: WriteGate = .live) -> Int {
+		guard done && !gate.isStopped else {
+			let items = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey])
+			let files = items?.compactMap { $0 as? URL }
+				.filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
+				.count ?? 0
+			print(#"{"outstandingSyntheticFiles":\#(files)}"#)
+			return files
+		}
+		remove()
+		return 0
+	}
+
 	func subfolder(_ name: String) throws -> URL {
 		let url = folder.appending(path: name, directoryHint: .isDirectory)
 		try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
