@@ -28,8 +28,16 @@ private struct ExportDocument: Encodable {
 		let only = try reference.map { try ReminderList.resolve($0, in: lists) }
 		let exported = only.map { [$0] } ?? lists
 		let all = try store.reminders()
-		let reminders = exported.flatMap { list in Reminder.outline(of: all.filter { $0.listID == list.id }) }
-		let output = try reminderOutput(showing: reminders, of: all, in: lists, from: store)
+		let members = exported.flatMap { list in all.filter { $0.listID == list.id } }
+		let output = try reminderOutput(showing: members, of: all, in: lists, from: store)
+		let reminders = exported.flatMap { list in
+			ListSectionLayout.parts(
+				of: members.filter { $0.listID == list.id },
+				sections: output.sections.filter { $0.listID == list.id },
+				sectionIDs: output.sectionIDs
+			)
+			.flatMap(\.reminders)
+		}
 		var tags = Tag.known(try store.tags(), on: all)
 		if only != nil {
 			let carried = Set(reminders.flatMap(\.tags).map(Tag.canonical))
