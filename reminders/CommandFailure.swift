@@ -68,11 +68,53 @@ struct CommandFailure: Error {
 			exitCode = 1
 			message = "The parent is in the list '\(ListOutput.singleLine(list.name))', not in the list that --list names."
 			hint = "Leave out --list: a subtask goes into the list of its parent."
+		case ReminderPlacementError.sectionInAnotherList(let list):
+			code = "usage"
+			exitCode = 1
+			message = "The section is in the list '\(ListOutput.singleLine(list.name))'."
+			hint = "Name that list: --list \(list.id.uuidString)"
+		case ReminderPlacementError.parentIsItself:
+			code = "usage"
+			exitCode = 1
+			message = "A reminder cannot be its own subtask."
+			hint = "Name another reminder with --parent, from 'reminders show LIST'."
+		case ReminderPlacementError.parentHasSubtasks(let reminder):
+			code = "usage"
+			exitCode = 1
+			message = "A subtask cannot have subtasks, and this reminder has subtasks."
+			hint = "Move its subtasks first. 'reminders show \(reminder.id.uuidString)' prints the reminder."
+		case ContainerReferenceError.groupNotFound(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No group matches '\(reference)'."
+			hint = "Run 'reminders groups' to see each group with its ID and URL."
+		case ContainerReferenceError.sectionNotFound(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No section matches '\(reference)'."
+			hint = "Run 'reminders sections' to see each section with its ID and URL."
+		case ContainerReferenceError.ambiguousGroup(let reference, let groups):
+			code = "ambiguous"
+			exitCode = 1
+			let matches = groups.map(\.id.uuidString).joined(separator: ", ")
+			message = "'\(reference)' matches \(groups.count) groups: \(matches)."
+			hint = "Use the full ID or the URL of one group, from 'reminders groups'."
+		case ContainerReferenceError.ambiguousSection(let reference, let sections):
+			code = "ambiguous"
+			exitCode = 1
+			let matches = sections.map(\.id.uuidString).joined(separator: ", ")
+			message = "'\(reference)' matches \(sections.count) sections: \(matches)."
+			hint = "Use the full ID or the URL of one section, from 'reminders sections'."
+		case ListPlacementError.inAnotherGroup(let list, let group):
+			code = "usage"
+			exitCode = 1
+			message = "The list '\(ListOutput.singleLine(list.name))' exists and is not in the group '\(ListOutput.singleLine(group.name))'. Nothing was changed."
+			hint = "reminders lists edit \(list.id.uuidString) --group \(group.id.uuidString)"
 		case let change as UnconfirmedChange:
 			code = "unconfirmed-change"
 			exitCode = 4
 			message = "Reminders did not confirm the change: \(change.detail)"
-			hint = "Run 'reminders lists' or 'reminders show LIST' to see the current state before you run the command again."
+			hint = "Run 'reminders lists', 'reminders groups' or 'reminders show LIST' to see the current state before you run the command again."
 		case RemindersAccessError.denied:
 			code = "permission-denied"
 			exitCode = 3

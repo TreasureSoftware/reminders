@@ -82,32 +82,115 @@ extension Reminder {
 enum ReminderPlacementError: Error, Equatable {
 	case parentIsSubtask(Reminder)
 	case parentInAnotherList(ReminderList)
+	case sectionInAnotherList(ReminderList)
+	case parentIsItself
+	case parentHasSubtasks(Reminder)
 }
 
 struct ReminderPlacement: Equatable {
 	let list: ReminderList
 	let parent: Reminder?
+	var section: ReminderSection?
 
 	static func resolve(
 		list listReference: String?,
+		section sectionReference: String? = nil,
 		parent parentReference: String?,
 		defaultListID: UUID?,
 		lists: [ReminderList],
-		reminders: [Reminder]
+		reminders: [Reminder],
+		sections: [ReminderSection] = []
 	) throws -> ReminderPlacement {
 		let named = try listReference.map { try ReminderList.resolve($0, in: lists) }
-		guard let parentReference else {
-			guard let list = named ?? lists.first(where: { $0.id == defaultListID }) else {
-				throw ReminderStoreError(detail: "Reminders gives no default list, so use --list")
-			}
-			return ReminderPlacement(list: list, parent: nil)
+		if let parentReference {
+			return try under(parentReference, named: named, lists: lists, reminders: reminders)
 		}
+		let section = try sectionReference.map {
+			try ReminderSection.resolve($0, in: named, sections: sections, lists: lists)
+		}
+		let sectionList = lists.first { $0.id == section?.listID }
+		guard let list = named ?? sectionList ?? lists.first(where: { $0.id == defaultListID }) else {
+			throw ReminderStoreError(detail: "Reminders gives no default list, so use --list")
+		}
+		return ReminderPlacement(list: list, parent: nil, section: section)
+	}
+
+	private static func under(
+		_ parentReference: String,
+		named: ReminderList?,
+		lists: [ReminderList],
+		reminders: [Reminder]
+	) throws -> ReminderPlacement {
 		let parent = try Reminder.resolve(parentReference, in: reminders)
 		guard parent.parentID == nil else { throw ReminderPlacementError.parentIsSubtask(parent) }
 		guard let list = lists.first(where: { $0.id == parent.listID }) else {
 			throw ReminderStoreError(detail: "the list of the parent is not in the lists")
 		}
 		guard named == nil || named == list else { throw ReminderPlacementError.parentInAnotherList(list) }
-		return ReminderPlacement(list: list, parent: parent)
+		return ReminderPlacement(list: list, parent: parent, section: nil)
+	}
+
+	static func resolve(
+		moving reminder: Reminder,
+		from current: ReminderSection?,
+		list listReference: String?,
+		section sectionReference: String?,
+		parent parentReference: String?,
+		lists: [ReminderList],
+		reminders: [Reminder],
+		sections: [ReminderSection]
+	) throws -> ReminderPlacement {
+		let named = try listReference.map { try ReminderList.resolve($0, in: lists) }
+		if let parentReference {
+			let placement = try under(parentReference, named: named, lists: lists, reminders: reminders)
+			guard placement.parent?.id != reminder.id else { throw ReminderPlacementError.parentIsItself }
+			guard !reminders.contains(where: { $0.parentID == reminder.id }) else {
+				throw ReminderPlacementError.parentHasSubtasks(reminder)
+			}
+			return placement
+		}
+		guard let own = lists.first(where: { $0.id == reminder.listID }) else {
+			throw ReminderStoreError(detail: "the list of the reminder is not in the lists")
+		}
+		if let sectionReference {
+			let section = try ReminderSection.resolve(sectionReference, in: named ?? own, sections: sections, lists: lists)
+			return ReminderPlacement(list: named ?? own, parent: nil, section: section)
+		}
+		let list = named ?? own
+		return ReminderPlacement(list: list, parent: nil, section: list.id == own.id ? current : nil)
+	}
+
+	func holds(_ reminder: Reminder, in current: ReminderSection?) -> Bool {
+		list.id == reminder.listID && parent?.id == reminder.parentID && (parent != nil || section?.id == current?.id)
+	}
+}
+
+struct ListSectionLayout: Equatable {
+	struct Part: Equatable {
+		let section: ReminderSection?
+		let reminders: [Reminder]
+	}
+
+	static func parts(of reminders: [Reminder], sections: [ReminderSection], sectionIDs: [UUID: UUID]) -> [Part] {
+		let ordered = Reminder.outline(of: reminders)
+		let inherited = self.sectionIDs(inheritedBy: ordered, from: sectionIDs)
+		let known = Set(sections.map(\.id))
+		let loose = Part(section: nil, reminders: ordered.filter { !(inherited[$0.id].map(known.contains) ?? false) })
+		return [loose] + sections.map { section in
+			Part(section: section, reminders: ordered.filter { inherited[$0.id] == section.id })
+		}
+	}
+
+	static func sectionIDs(inheritedBy reminders: [Reminder], from sectionIDs: [UUID: UUID]) -> [UUID: UUID] {
+		let parents = Dictionary(reminders.map { ($0.id, $0.parentID) }, uniquingKeysWith: { first, _ in first })
+		var inherited: [UUID: UUID] = [:]
+		for reminder in reminders {
+			var top = reminder.id
+			while let parent = parents[top] ?? nil, parents.keys.contains(parent) {
+				top = parent
+			}
+			inherited[reminder.id] = sectionIDs[top]
+		}
+		return inherited
 	}
 }

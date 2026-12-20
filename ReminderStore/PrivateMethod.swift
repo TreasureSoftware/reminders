@@ -93,17 +93,57 @@ struct PrivateMethod {
 	}
 
 	func newInstance(passing argument: AnyObject) throws -> NSObject {
-		typealias Allocate = @convention(c) (AnyClass, Selector) -> UnsafeMutableRawPointer?
 		typealias Initialize = @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject) -> UnsafeMutableRawPointer?
+		return try instance { initializer, memory in
+			unsafeBitCast(initializer, to: Initialize.self)(memory, selector, argument)
+		}
+	}
+
+	private func instance(initialize: (IMP, UnsafeMutableRawPointer) -> UnsafeMutableRawPointer?) throws -> NSObject {
+		typealias Allocate = @convention(c) (AnyClass, Selector) -> UnsafeMutableRawPointer?
 		let allocation = NSSelectorFromString("alloc")
 		guard let type = NSClassFromString(className), let initializer = method(of: type),
 			let allocator = class_getClassMethod(type, allocation),
 			let memory = unsafeBitCast(method_getImplementation(allocator), to: Allocate.self)(type, allocation),
-			let instance = unsafeBitCast(method_getImplementation(initializer), to: Initialize.self)(memory, selector, argument)
+			let instance = initialize(method_getImplementation(initializer), memory)
 		else {
 			throw ReminderStoreError(detail: "this version of macOS does not have \(description)")
 		}
 		return Unmanaged<NSObject>.fromOpaque(instance).takeRetainedValue()
+	}
+
+	func optionalFetch(from target: NSObject, passing argument: AnyObject, absentCode: Int) throws -> NSObject? {
+		typealias Call = @convention(c) (AnyObject, Selector, AnyObject, AutoreleasingUnsafeMutablePointer<NSError?>) -> Unmanaged<AnyObject>?
+		let call = unsafeBitCast(try implementation(for: target), to: Call.self)
+		var error: NSError?
+		guard let value = call(target, selector, argument, &error)?.takeUnretainedValue() else {
+			if let error, error.domain != "com.apple.reminderkit" || error.code != absentCode {
+				throw ReminderStoreError(detail: error.localizedDescription)
+			}
+			return nil
+		}
+		return try fetched(value, error: nil)
+	}
+
+	func send(forwardedBy target: NSObject, passing argument: AnyObject) throws {
+		guard let receiver = target.forwardingTarget(for: selector) as? NSObject else {
+			throw ReminderStoreError(detail: "this version of macOS does not have \(description)")
+		}
+		try send(to: receiver, passing: argument)
+	}
+
+	func send(to target: NSObject, placing node: NSObject, atEnd: Bool, under parent: NSObject?) throws {
+		typealias Call = @convention(c) (AnyObject, Selector, AnyObject, AnyObject?, ObjCBool, AnyObject?) -> Void
+		let call = unsafeBitCast(try implementation(for: target), to: Call.self)
+		call(target, selector, node, nil, ObjCBool(atEnd), parent)
+	}
+
+	func newInstance(member: AnyObject, group: AnyObject?, modified: AnyObject) throws -> NSObject {
+		typealias Initialize = @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject, AnyObject?, ObjCBool, AnyObject)
+			-> UnsafeMutableRawPointer?
+		return try instance { initializer, memory in
+			unsafeBitCast(initializer, to: Initialize.self)(memory, selector, member, group, false, modified)
+		}
 	}
 
 	private var selector: Selector { NSSelectorFromString(name) }
@@ -116,7 +156,7 @@ struct PrivateMethod {
 	}
 
 	private func implementation(for target: NSObject) throws -> IMP {
-		guard target.responds(to: selector), let method = method(of: type(of: target)) else {
+		guard target.responds(to: selector), let type = object_getClass(target), let method = method(of: type) else {
 			throw ReminderStoreError(detail: "this version of macOS does not have \(description)")
 		}
 		return method_getImplementation(method)

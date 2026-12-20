@@ -129,6 +129,8 @@ struct CommandLineTests {
 		(["help", "add"], ["--list", "--parent", "--dry-run"]),
 		(["help", "show"], ["--completed", "--json"]),
 		(["help", "delete"], ["--dry-run", "--json"]),
+		(["help", "move"], ["--list", "--section", "--parent", "--dry-run"]),
+		(["help", "add"], ["--section"]),
 	])
 	func explainsHowToUseAReminderCommand(arguments: [String], options: [String]) throws {
 		let run = try BuiltTool.run(arguments)
@@ -137,6 +139,24 @@ struct CommandLineTests {
 		#expect(run.output.contains("USAGE: reminders \(arguments[1])"), "\(run.output)")
 		for option in options {
 			#expect(run.output.contains(option), "\(option)")
+		}
+	}
+
+	@Test(arguments: [
+		(["help", "groups"], ["create", "edit", "delete"]),
+		(["help", "sections"], ["--list", "create", "edit", "delete"]),
+		(["help", "lists", "edit"], ["--name", "--group", "--no-group", "--dry-run"]),
+		(["help", "lists", "create"], ["--group", "--dry-run"]),
+		(["help", "groups", "delete"], ["--yes", "--dry-run"]),
+		(["help", "sections", "delete"], ["--yes", "--dry-run"]),
+	])
+	func explainsHowToUseAGroupOrSectionCommand(arguments: [String], words: [String]) throws {
+		let run = try BuiltTool.run(arguments)
+
+		#expect(run.status == 0, "\(run.errorOutput)")
+		#expect(run.output.contains("USAGE: reminders \(arguments.dropFirst().joined(separator: " "))"), "\(run.output)")
+		for word in words {
+			#expect(run.output.contains(word), "\(word)")
 		}
 	}
 

@@ -4,6 +4,7 @@ enum ListOutput {
 	private struct Row: Encodable {
 		let name: String
 		let list: ReminderList?
+		var group: ReminderGroup?
 
 		private enum Key: String, CodingKey {
 			case id, name, url, group, incompleteCount
@@ -14,7 +15,8 @@ enum ListOutput {
 			try row.encode(list?.id, forKey: .id)
 			try row.encode(name, forKey: .name)
 			try row.encode(list?.url, forKey: .url)
-			try row.encode(list?.group.map { ["id": $0.id.uuidString, "name": $0.name, "url": $0.url] }, forKey: .group)
+			let group = list?.group ?? group
+			try row.encode(group.map { ["id": $0.id.uuidString, "name": $0.name, "url": $0.url] }, forKey: .group)
 			try row.encode(list?.incompleteCount ?? 0, forKey: .incompleteCount)
 		}
 	}
@@ -33,15 +35,9 @@ enum ListOutput {
 	}
 
 	static func text(_ change: ListChange) -> String {
-		let word = switch (change.kind, change.dryRun) {
-		case (.none, _): "unchanged"
-		case (.create, false): "created"
-		case (.create, true): "would create"
-		case (.delete, false): "deleted"
-		case (.delete, true): "would delete"
-		}
 		let removed = change.kind == .delete ? [String(change.removedReminderCount)] : []
-		return line([word] + fields(of: change.name, change.list) + removed)
+		let word = change.kind.word(dryRun: change.dryRun)
+		return line([word] + fields(of: change.name, change.list, group: change.group) + removed)
 	}
 
 	static func json(_ lists: [ReminderList]) throws -> String {
@@ -53,7 +49,7 @@ enum ListOutput {
 			ChangeRow(
 				change: change.kind.rawValue,
 				dryRun: change.dryRun,
-				list: Row(name: change.name, list: change.list),
+				list: Row(name: change.name, list: change.list, group: change.group),
 				removedReminderCount: change.removedReminderCount
 			)
 		)
@@ -63,8 +59,9 @@ enum ListOutput {
 		field.components(separatedBy: CharacterSet.newlines.union(.controlCharacters)).joined(separator: " ")
 	}
 
-	private static func fields(of name: String, _ list: ReminderList?) -> [String] {
-		[name, list?.group?.name ?? "-", String(list?.incompleteCount ?? 0), list?.id.uuidString ?? "-", list?.url ?? "-"]
+	private static func fields(of name: String, _ list: ReminderList?, group: ReminderGroup? = nil) -> [String] {
+		let groupName = (list?.group ?? group)?.name ?? "-"
+		return [name, groupName, String(list?.incompleteCount ?? 0), list?.id.uuidString ?? "-", list?.url ?? "-"]
 	}
 
 	private static func line(_ fields: [String]) -> String {

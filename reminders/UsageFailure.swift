@@ -134,7 +134,8 @@ enum UsageFailure {
 	}
 
 	private static func options(of command: ParsableCommand.Type) -> [String] {
-		Reminders.helpMessage(for: command, columns: 200)
+		let inherited = command.configuration.defaultSubcommand.map(options) ?? []
+		return inherited + Reminders.helpMessage(for: command, columns: 200)
 			.split(separator: "\n")
 			.map { $0.drop(while: \.isWhitespace) }
 			.filter { $0.hasPrefix("-") }

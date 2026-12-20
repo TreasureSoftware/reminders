@@ -117,11 +117,11 @@ struct ReminderTests {
 
 		#expect(
 			try output.json(parent)
-				== #"{"completed":false,"id":"\#(parent.id.uuidString)","list":\#(listJSON),"parentID":null,"subtaskIDs":["\#(child.id.uuidString)","\#(secondChild.id.uuidString)"],"title":"Plan","url":"\#(url(parent))"}"#
+				== #"{"completed":false,"id":"\#(parent.id.uuidString)","list":\#(listJSON),"parentID":null,"section":null,"subtaskIDs":["\#(child.id.uuidString)","\#(secondChild.id.uuidString)"],"title":"Plan","url":"\#(url(parent))"}"#
 		)
 		#expect(
 			try output.json([child])
-				== #"[{"completed":false,"id":"\#(child.id.uuidString)","list":\#(listJSON),"parentID":"\#(parent.id.uuidString)","subtaskIDs":[],"title":"Draft","url":"\#(url(child))"}]"#
+				== #"[{"completed":false,"id":"\#(child.id.uuidString)","list":\#(listJSON),"parentID":"\#(parent.id.uuidString)","section":null,"subtaskIDs":[],"title":"Draft","url":"\#(url(child))"}]"#
 		)
 		#expect(try output.json([Reminder]()) == "[]")
 	}
@@ -132,10 +132,10 @@ struct ReminderTests {
 
 		#expect(
 			try output.text([child, secondChild])
-				== "open\tDraft\tWork\t\(parent.id.uuidString)\t\(child.id.uuidString)\t\(url(child))\n"
-				+ "done\tSend\tWork\t\(parent.id.uuidString)\t\(secondChild.id.uuidString)\t\(url(secondChild))"
+				== "open\tDraft\tWork\t-\t\(parent.id.uuidString)\t\(child.id.uuidString)\t\(url(child))\n"
+				+ "done\tSend\tWork\t-\t\(parent.id.uuidString)\t\(secondChild.id.uuidString)\t\(url(secondChild))"
 		)
-		#expect(try output.text([odd]) == "open\tTwo lines here\tWork\t-\t\(odd.id.uuidString)\t\(url(odd))")
+		#expect(try output.text([odd]) == "open\tTwo lines here\tWork\t-\t-\t\(odd.id.uuidString)\t\(url(odd))")
 		#expect(try output.text([Reminder]()) == "")
 	}
 
@@ -145,9 +145,9 @@ struct ReminderTests {
 
 		#expect(
 			try output.json(change)
-				== #"{"change":"create","dryRun":true,"reminder":{"completed":false,"id":null,"list":\#(listJSON),"parentID":"\#(parent.id.uuidString)","subtaskIDs":[],"title":"New","url":null}}"#
+				== #"{"change":"create","dryRun":true,"reminder":{"completed":false,"id":null,"list":\#(listJSON),"parentID":"\#(parent.id.uuidString)","section":null,"subtaskIDs":[],"title":"New","url":null}}"#
 		)
-		#expect(try output.text(change) == "would create\topen\tNew\tWork\t\(parent.id.uuidString)\t-\t-")
+		#expect(try output.text(change) == "would create\topen\tNew\tWork\t-\t\(parent.id.uuidString)\t-\t-")
 	}
 
 	@Test func writesTheCreatedReminderAndEachDeletedReminder() throws {
