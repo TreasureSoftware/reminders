@@ -22,36 +22,71 @@ private func reminderOutput(
 
 struct Show: ParsableCommand {
 	static let configuration = CommandConfiguration(
-		abstract: "Print the reminders of a list, or one reminder."
+		abstract: "Print the reminders of a list, the reminders with a tag, or one reminder."
 	)
 
-	@Argument(help: "The name, ID or URL of a list, or the ID or URL of a reminder.") var reference: String
-	@Flag(help: "Print the completed reminders of the list also.") var completed = false
+	@Argument(help: "The name, ID or URL of a list, or the ID or URL of a reminder.") var reference: String?
+	@Option(name: .customLong("tag"), help: "Print the reminders that have this tag. Repeat it to need each tag.")
+	var tags: [String] = []
+	@Flag(help: "Print the completed reminders also.") var completed = false
 	@OptionGroup var output: OutputOptions
+
+	func validate() throws {
+		guard reference != nil || !tags.isEmpty else {
+			throw ValidationError("show needs a list, a reminder or --tag.")
+		}
+		try requireTagNames(tags)
+	}
 
 	func run() throws {
 		try output.reporting {
 			let store = try connect()
 			let lists = try Lists.read(from: store)
 			let reminders = try store.reminders()
+			let names = try tags.isEmpty ? [] : requestedTags(from: store)
+			let matching = reminders.filter { (completed || !$0.isCompleted) && $0.carries(names) }
+			guard let reference else {
+				let members = lists.flatMap { list in Reminder.outline(of: matching.filter { $0.listID == list.id }) }
+				let shown = try reminderOutput(showing: members, of: reminders, in: lists, from: store)
+				try emit([ListSectionLayout.Part(section: nil, reminders: members)], by: shown)
+				return
+			}
 			switch try ShowTarget.resolve(reference, lists: lists, reminders: reminders) {
 			case .list(let list):
-				let members = reminders.filter { $0.listID == list.id && (completed || !$0.isCompleted) }
+				let members = matching.filter { $0.listID == list.id }
 				let shown = try reminderOutput(showing: members, of: reminders, in: lists, from: store)
 				let parts = ListSectionLayout.parts(
 					of: members,
 					sections: shown.sections.filter { $0.listID == list.id },
 					sectionIDs: shown.sectionIDs
 				)
-				let text = output.wantsJSON ? try shown.json(parts) : try shown.text(parts)
-				if !text.isEmpty {
-					print(text)
-				}
+				try emit(parts, by: shown)
 			case .reminder(let reminder):
+				guard tags.isEmpty else {
+					throw CommandFailure.usage("--tag filters many reminders, not one.", hint: "reminders show --tag TAG")
+				}
 				let shown = try reminderOutput(showing: [reminder], of: reminders, in: lists, from: store)
 				print(output.wantsJSON ? try shown.json(reminder) : try shown.detail(reminder))
 			}
 		}
+	}
+
+	private func requestedTags(from store: ReminderStore) throws -> [String] {
+		let labels = try store.tags()
+		return tags.map { Tag.spelling(of: $0, in: labels) }
+	}
+
+	private func emit(_ parts: [ListSectionLayout.Part], by shown: ReminderOutput) throws {
+		let text = output.wantsJSON ? try shown.json(parts) : try shown.text(parts)
+		if !text.isEmpty {
+			print(text)
+		}
+	}
+}
+
+private func requireTagNames(_ inputs: [String]) throws {
+	guard inputs.allSatisfy({ Tag.name(in: $0) != nil }) else {
+		throw ValidationError("The name of a tag is one word with no space or comma, such as work.")
 	}
 }
 
@@ -89,8 +124,17 @@ struct Add: ParsableCommand {
 	@Option(help: "The name, ID or URL of the section.") var section: String?
 	@Option(help: "The ID or URL of the reminder that gets this subtask.") var parent: String?
 	@Flag(help: "Print the change and make no change.") var dryRun = false
+	@Option(name: .customLong("tag"), help: "A tag of the reminder. Repeat it for more tags.")
+	var tags: [String] = []
 	@OptionGroup var fields: FieldOptions
 	@OptionGroup var output: OutputOptions
+
+	func tagEdit() throws -> ReminderEdit {
+		try requireTagNames(tags)
+		var edit = ReminderEdit()
+		edit.addedTags = tags.compactMap(Tag.name)
+		return edit
+	}
 
 	func validate() throws {
 		guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -103,12 +147,17 @@ struct Add: ParsableCommand {
 		guard edit.repeatRule == .keep || edit.due != .keep else {
 			throw ValidationError("A repeat rule needs a due date, so add --due.")
 		}
+		_ = try tagEdit()
 	}
 
 	func run() throws {
 		try output.reporting {
-			let edit = try fields.edit()
+			var edit = try fields.edit()
+			edit.addedTags = try tagEdit().addedTags
 			let store = try connect()
+			if !edit.addedTags.isEmpty {
+				edit = edit.spellingTags(as: try store.tags())
+			}
 			let lists = try Lists.read(from: store)
 			let reminders = try store.reminders()
 			let needsDefault = list == nil && section == nil && parent == nil
@@ -182,6 +231,8 @@ struct Edit: ParsableCommand {
 	@Flag(help: "Remove the due date.") var noDue = false
 	@Flag(help: "Remove the repeat rule.") var noRepeat = false
 	@Flag(help: "Remove the location alert.") var noLocation = false
+	@Option(name: .customLong("add-tag"), help: "Add a tag. Repeat it for more tags.") var addedTags: [String] = []
+	@Option(name: .customLong("remove-tag"), help: "Remove a tag. Repeat it for more tags.") var removedTags: [String] = []
 	@Flag(help: "Print the change and make no change.") var dryRun = false
 	@OptionGroup var output: OutputOptions
 
@@ -219,6 +270,13 @@ struct Edit: ParsableCommand {
 		if noDue { edit.due = .clear }
 		if noRepeat { edit.repeatRule = .clear }
 		if noLocation { edit.location = .clear }
+		try requireTagNames(addedTags + removedTags)
+		edit.addedTags = addedTags.compactMap(Tag.name)
+		edit.removedTags = removedTags.compactMap(Tag.name)
+		let removed = Set(edit.removedTags.map(Tag.canonical))
+		guard removed.isDisjoint(with: edit.addedTags.map(Tag.canonical)) else {
+			throw ValidationError("Use --add-tag or --remove-tag for a tag, one of the two.")
+		}
 		return edit
 	}
 
@@ -228,7 +286,11 @@ struct Edit: ParsableCommand {
 			let lists = try Lists.read(from: store)
 			let reminders = try store.reminders()
 			let target = try Reminder.resolve(reminder, in: reminders)
-			let wanted = try target.applying(edit())
+			var requested = try edit()
+			if !requested.addedTags.isEmpty {
+				requested = requested.spellingTags(as: try store.tags())
+			}
+			let wanted = try target.applying(requested)
 			let changed = wanted != target
 			guard changed, !dryRun else {
 				let shown = try reminderOutput(showing: [target], of: reminders, in: lists, from: store)

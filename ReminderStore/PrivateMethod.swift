@@ -63,6 +63,22 @@ struct PrivateMethod {
 		return try fetched(value, error: error)
 	}
 
+	func fetch(from target: NSObject, passing first: AnyObject, _ second: AnyObject, _ third: AnyObject) throws -> NSObject {
+		typealias Call = @convention(c) (
+			AnyObject, Selector, AnyObject, AnyObject, AnyObject, AutoreleasingUnsafeMutablePointer<NSError?>
+		) -> Unmanaged<AnyObject>?
+		let call = unsafeBitCast(try implementation(for: target), to: Call.self)
+		var error: NSError?
+		let value = call(target, selector, first, second, third, &error)?.takeUnretainedValue()
+		return try fetched(value, error: error)
+	}
+
+	func object(from target: NSObject, integer: Int, passing argument: AnyObject) throws -> NSObject {
+		typealias Call = @convention(c) (AnyObject, Selector, Int, AnyObject) -> Unmanaged<AnyObject>?
+		let call = unsafeBitCast(try implementation(for: target), to: Call.self)
+		return try fetched(call(target, selector, integer, argument)?.takeUnretainedValue(), error: nil)
+	}
+
 	func object(from target: NSObject, passing argument: AnyObject) throws -> NSObject {
 		typealias Call = @convention(c) (AnyObject, Selector, AnyObject) -> Unmanaged<AnyObject>?
 		let call = unsafeBitCast(try implementation(for: target), to: Call.self)
@@ -139,8 +155,8 @@ struct PrivateMethod {
 		}
 	}
 
-	func newInstance(passing argument: AnyObject) throws -> NSObject {
-		typealias Initialize = @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject) -> UnsafeMutableRawPointer?
+	func newInstance(passing argument: AnyObject?) throws -> NSObject {
+		typealias Initialize = @convention(c) (UnsafeMutableRawPointer, Selector, AnyObject?) -> UnsafeMutableRawPointer?
 		return try instance { initializer, memory in
 			unsafeBitCast(initializer, to: Initialize.self)(memory, selector, argument)
 		}

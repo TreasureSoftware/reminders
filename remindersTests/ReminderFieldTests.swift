@@ -373,7 +373,7 @@ struct FieldOutputTests {
 			+ #""link":"https://example.com/a","list":\#(listJSON),"#
 			+ #""location":{"latitude":47.5,"longitude":19,"proximity":"leaving","radius":250,"title":"Office"},"#
 			+ #""notes":"one\ntwo","parentID":null,"priority":"high","repeat":{"custom":false,"frequency":"monthly","interval":2},"#
-			+ #""section":null,"subtaskIDs":[],"title":"Plan","url":"\#(reminder.url)"}"#
+			+ #""section":null,"subtaskIDs":[],"tags":[],"title":"Plan","url":"\#(reminder.url)"}"#
 	}
 
 	@Test func writesEachFieldInJSON() throws {
@@ -400,7 +400,7 @@ struct FieldOutputTests {
 		#expect(
 			try output.detail(full) == [
 				"id\t\(full.id.uuidString)", "url\t\(full.url)", "title\tPlan", "status\topen", "list\tWork", "section\t-",
-				"parent\t-", "subtasks\t-", "notes\tone two", "link\thttps://example.com/a", "priority\thigh", "flagged\tyes",
+				"parent\t-", "subtasks\t-", "notes\tone two", "link\thttps://example.com/a", "tags\t-", "priority\thigh", "flagged\tyes",
 				"due\t2026-12-24T09:05", "repeat\tmonthly, every 2", "location\tleaving 47.5,19.0",
 			].joined(separator: "\n")
 		)

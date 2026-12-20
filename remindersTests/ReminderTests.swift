@@ -47,7 +47,7 @@ private func row(id: String?, parent: String?, subtasks: [UUID] = [], title: Str
 	let subtaskIDs = subtasks.map { quoted($0.uuidString) }.joined(separator: ",")
 	return #"{"completed":false,"due":null,"flagged":false,"id":\#(quoted(id)),"link":null,"list":\#(listJSON),"#
 		+ #""location":null,"notes":null,"parentID":\#(quoted(parent)),"priority":"none","repeat":null,"section":null,"#
-		+ #""subtaskIDs":[\#(subtaskIDs)],"title":"\#(title)","url":\#(quoted(url))}"#
+		+ #""subtaskIDs":[\#(subtaskIDs)],"tags":[],"title":"\#(title)","url":\#(quoted(url))}"#
 }
 
 struct ReminderTests {

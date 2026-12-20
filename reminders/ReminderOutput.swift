@@ -19,7 +19,7 @@ struct ReminderOutput {
 		let subtaskIDs: [String]
 
 		private enum Key: String, CodingKey {
-			case completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs, title, url
+			case completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs, tags, title, url
 			case repeatRule = "repeat"
 		}
 
@@ -38,6 +38,7 @@ struct ReminderOutput {
 			try row.encode(values.repeatRule, forKey: .repeatRule)
 			try row.encode(section.map(SectionReference.init), forKey: .section)
 			try row.encode(subtaskIDs, forKey: .subtaskIDs)
+			try row.encode(values.tags, forKey: .tags)
 			try row.encode(values.title, forKey: .title)
 			try row.encode(reminder?.url, forKey: .url)
 		}
@@ -182,6 +183,7 @@ struct ReminderOutput {
 			("subtasks", row.subtaskIDs.isEmpty ? "-" : row.subtaskIDs.joined(separator: ", ")),
 			("notes", reminder.notes ?? "-"),
 			("link", reminder.link ?? "-"),
+			("tags", reminder.tags.isEmpty ? "-" : reminder.tags.joined(separator: ", ")),
 			("priority", reminder.priority.rawValue),
 			("flagged", reminder.isFlagged ? "yes" : "no"),
 			("due", reminder.due?.text ?? "-"),

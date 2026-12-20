@@ -1,0 +1,101 @@
+import Foundation
+
+struct Tag: Equatable {
+	private static let urlStart = "x-apple-reminderkit://tagged/contents?labels="
+
+	let id: UUID?
+	let name: String
+
+	var url: String {
+		var allowed = CharacterSet.alphanumerics
+		allowed.insert(charactersIn: "-._~")
+		return Self.urlStart + (name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name)
+	}
+
+	static func canonical(_ name: String) -> String {
+		name.lowercased()
+	}
+
+	static func name(in input: String) -> String? {
+		if input.hasPrefix(urlStart) {
+			let value = input.dropFirst(urlStart.count)
+			guard !value.contains(","), let decoded = String(value).removingPercentEncoding else { return nil }
+			return word(decoded)
+		}
+		guard !input.contains("://") else { return nil }
+		return word(input.hasPrefix("#") ? String(input.dropFirst()) : input)
+	}
+
+	private static func word(_ text: String) -> String? {
+		let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",#"))
+		return !text.isEmpty && text.rangeOfCharacter(from: separators) == nil ? text : nil
+	}
+
+	private static func ordered(_ first: String, _ second: String) -> Bool {
+		(canonical(first), first) < (canonical(second), second)
+	}
+
+	static func listing(of tags: [Tag]) -> [Tag] {
+		tags.sorted { ordered($0.name, $1.name) }
+	}
+
+	static func resolve(_ reference: String, in tags: [Tag]) throws -> Tag {
+		if let name = name(in: reference), let tag = tags.first(where: { canonical($0.name) == canonical(name) }) {
+			return tag
+		}
+		let parsed = ObjectReference(reference, urlKind: "REMCDHashtagLabel")
+		let matches = tags.filter { $0.id.map(parsed.isPrefix) ?? false }
+		guard let match = matches.first, matches.count == 1 else { throw TagReferenceError.notFound(reference) }
+		return match
+	}
+
+	static func spelling(of input: String, in tags: [Tag]) -> String {
+		(try? resolve(input, in: tags))?.name ?? name(in: input) ?? input
+	}
+
+	static func spelling(renaming old: Tag, to new: String, in tags: [Tag]) -> String {
+		let wanted = name(in: new) ?? new
+		return canonical(wanted) == canonical(old.name) ? wanted : spelling(of: wanted, in: tags)
+	}
+
+	static func names(_ names: [String], removing removed: [String] = [], adding added: [String] = []) -> [String] {
+		let gone = Set(removed.map(canonical))
+		var result = names.filter { !gone.contains(canonical($0)) }
+		var present = Set(result.map(canonical))
+		for name in added where present.insert(canonical(name)).inserted {
+			result.append(name)
+		}
+		return result.sorted(by: ordered)
+	}
+}
+
+enum TagReferenceError: Error, Equatable {
+	case notFound(String)
+}
+
+extension Reminder {
+	func carries(_ names: [String]) -> Bool {
+		Set(names.map(Tag.canonical)).isSubset(of: tags.map(Tag.canonical))
+	}
+
+	func replacingTag(_ old: String, with new: String?) -> Reminder {
+		guard carries([old]) else { return self }
+		var result = self
+		result.tags = Tag.names(tags, removing: [old], adding: new.map { [$0] } ?? [])
+		return result
+	}
+}
+
+extension ReminderEdit {
+	func spellingTags(as tags: [Tag]) -> ReminderEdit {
+		var result = self
+		result.addedTags = addedTags.reduce(into: []) { names, input in
+			let name = Tag.spelling(of: input, in: tags)
+			if !names.contains(where: { Tag.canonical($0) == Tag.canonical(name) }) {
+				names.append(name)
+			}
+		}
+		result.removedTags = removedTags.map { Tag.spelling(of: $0, in: tags) }
+		return result
+	}
+}

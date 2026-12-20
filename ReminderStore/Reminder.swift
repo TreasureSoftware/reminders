@@ -14,6 +14,7 @@ struct Reminder: Equatable {
 	var due: DueDate? = nil
 	var repeatRule: RepeatRule? = nil
 	var location: LocationAlert? = nil
+	var tags: [String] = []
 
 	var url: String { "x-apple-reminderkit://REMCDReminder/\(id.uuidString)" }
 
@@ -34,6 +35,9 @@ struct Reminder: Equatable {
 		if let location, result.location?.isAtTheSamePlace(as: location) == true {
 			result.location = location
 		}
+		if !edit.addedTags.isEmpty || !edit.removedTags.isEmpty {
+			result.tags = Tag.names(tags, removing: edit.removedTags, adding: edit.addedTags)
+		}
 		if result.repeatRule != nil, result.due == nil {
 			if case .set = edit.repeatRule {
 				throw ReminderEditError.repeatNeedsDueDate
@@ -48,6 +52,7 @@ struct Reminder: Equatable {
 	func hasTheFields(of other: Reminder) -> Bool {
 		title == other.title && notes == other.notes && link == other.link && priority == other.priority
 			&& isFlagged == other.isFlagged && due == other.due && repeatRule == other.repeatRule && location == other.location
+			&& tags == other.tags
 	}
 
 	static func outline(of reminders: [Reminder]) -> [Reminder] {

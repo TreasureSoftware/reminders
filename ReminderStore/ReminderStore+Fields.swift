@@ -86,9 +86,19 @@ extension ReminderStore {
 		reminder.link = try link(of: object)
 		reminder.repeatRule = try repeatRule(storedIn: stored)
 		reminder.location = try alarms(storedIn: stored).lazy.compactMap { try location(of: $0.trigger) }.first
+		reminder.tags = try tagNames(of: object)
 	}
 
-	func write(_ wanted: Reminder, replacing current: Reminder, stored: NSObject?, on change: NSObject) throws {
+	func write(
+		_ wanted: Reminder,
+		replacing current: Reminder,
+		object: NSObject?,
+		stored: NSObject?,
+		on change: NSObject
+	) throws {
+		if wanted.tags != current.tags {
+			try write(tags: wanted.tags, replacing: current.tags, of: object, on: change)
+		}
 		if wanted.title != current.title {
 			try FieldMethods.setTitle.send(to: change, passing: wanted.title as NSString)
 		}

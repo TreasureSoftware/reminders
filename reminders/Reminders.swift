@@ -21,11 +21,14 @@ struct Reminders: ParsableCommand {
 			  reminders lists edit Groceries --group Home
 			  reminders groups
 			  reminders sections create Dairy --list Groceries
+			  reminders show --tag errand
+			  reminders edit 1A2B3C4D --add-tag errand
+			  reminders tags rename errand chores --dry-run
 			  reminders selection
 			""",
 		subcommands: [
 			Lists.self, Show.self, Add.self, Edit.self, Complete.self, Uncomplete.self, Move.self, DeleteReminders.self,
-			Groups.self, Sections.self, Selection.self,
+			Groups.self, Sections.self, Tags.self, Selection.self,
 		]
 	)
 }

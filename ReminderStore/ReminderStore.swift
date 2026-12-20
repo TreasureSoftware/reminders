@@ -109,6 +109,8 @@ struct ReminderStore {
 	}
 
 	private static let frameworkPath = "/System/Library/PrivateFrameworks/ReminderKit.framework/ReminderKit"
+	private static let internalFrameworkPath =
+		"/System/Library/PrivateFrameworks/ReminderKitInternal.framework/ReminderKitInternal"
 	private static let author = "io.decoding.reminders"
 
 	let store: NSObject
@@ -122,7 +124,7 @@ struct ReminderStore {
 
 	static func unavailableCalls() -> [String] {
 		_ = loadFramework()
-		return (Methods.all + FieldMethods.all).filter { !$0.isAvailable }.map(\.description)
+		return (Methods.all + FieldMethods.all + TagMethods.all).filter { !$0.isAvailable }.map(\.description)
 	}
 
 	func lists() throws -> [ReminderList] {
@@ -212,12 +214,24 @@ struct ReminderStore {
 	}
 
 	func editReminder(_ current: Reminder, to wanted: Reminder) throws {
-		guard let stored = try storedReminders().first(where: { $0.reminder.id == current.id }), stored.reminder == current else {
-			throw ReminderStoreError(detail: "the reminder changed before the edit, so nothing was changed")
-		}
+		try editReminders([(current, wanted)])
+	}
+
+	func editReminders(_ edits: [(current: Reminder, wanted: Reminder)]) throws {
+		let all = try storedReminders()
 		let request = try newSaveRequest()
-		let change = try Methods.reminderChange.object(from: request, passing: stored.object)
-		try write(wanted, replacing: current, stored: storage(of: stored.object, by: Methods.reminderStorage), on: change)
+		for (current, wanted) in edits {
+			guard let stored = all.first(where: { $0.reminder.id == current.id }), stored.reminder == current else {
+				throw ReminderStoreError(detail: "a reminder changed before the edit, so nothing was changed")
+			}
+			try write(
+				wanted,
+				replacing: current,
+				object: stored.object,
+				stored: storage(of: stored.object, by: Methods.reminderStorage),
+				on: Methods.reminderChange.object(from: request, passing: stored.object)
+			)
+		}
 		try Methods.save.confirm(on: request)
 	}
 
@@ -237,7 +251,7 @@ struct ReminderStore {
 
 	private func writeNew(_ fields: ReminderEdit, titled title: String, on change: NSObject) throws {
 		let blank = Reminder.draft(titled: title, in: UUID(), under: nil)
-		try write(blank.applying(fields), replacing: blank, stored: nil, on: change)
+		try write(blank.applying(fields), replacing: blank, object: nil, stored: nil, on: change)
 	}
 
 	func deleteReminders(withIDs ids: [UUID]) throws {
@@ -290,7 +304,8 @@ struct ReminderStore {
 	}
 
 	private static func loadFramework() -> Bool {
-		dlopen(frameworkPath, RTLD_NOW) != nil
+		_ = dlopen(internalFrameworkPath, RTLD_NOW)
+		return dlopen(frameworkPath, RTLD_NOW) != nil
 	}
 
 	func newSaveRequest() throws -> NSObject {

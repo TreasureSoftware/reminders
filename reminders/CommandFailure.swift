@@ -58,6 +58,11 @@ struct CommandFailure: Error {
 			let matches = ids.map(\.uuidString).joined(separator: ", ")
 			message = "'\(reference)' matches a list and a reminder, or more: \(matches)."
 			hint = "Use the full ID or the URL of one of them."
+		case TagReferenceError.notFound(let reference):
+			code = "not-found"
+			exitCode = 1
+			message = "No tag matches '\(reference)'."
+			hint = "Run 'reminders tags' to see each tag with its ID and URL."
 		case ReminderPlacementError.parentIsSubtask(let subtask):
 			code = "usage"
 			exitCode = 1

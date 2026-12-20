@@ -175,6 +175,8 @@ struct ReminderEdit: Equatable {
 	var due = FieldChange<DueDate>.keep
 	var repeatRule = FieldChange<RepeatRule>.keep
 	var location = FieldChange<LocationAlert>.keep
+	var addedTags: [String] = []
+	var removedTags: [String] = []
 }
 
 enum ReminderEditError: Error, Equatable {

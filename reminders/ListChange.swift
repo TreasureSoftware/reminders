@@ -50,6 +50,15 @@ extension CommandFailure {
 		)
 	}
 
+	static func confirmationRequired(deleting tag: Tag, reminderCount: Int, asJSON: Bool) -> CommandFailure {
+		let reminders = reminderCount == 1 ? "1 reminder" : "\(reminderCount) reminders"
+		return confirmationRequired(
+			command: "reminders tags delete \(tag.name)",
+			effect: "tags delete removes the tag '\(ListOutput.singleLine(tag.name))' from \(reminders).",
+			asJSON: asJSON
+		)
+	}
+
 	private static func confirmationRequired(command: String, effect: String, asJSON: Bool) -> CommandFailure {
 		let format = asJSON ? " --json" : ""
 		return CommandFailure(
