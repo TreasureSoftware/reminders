@@ -23,7 +23,7 @@ private func smartList(_ id: String) throws -> ShownSmartList {
 extension LiveListsTests {
 	@Test func builtInViewsAndFiltersShowOnlyTheRemindersThatMatch() throws {
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let first = try space.createList(home)
 		let second = try space.createList(away)
 		let section = try space.createSection("reminders test section", in: first)
@@ -76,7 +76,7 @@ extension LiveListsTests {
 	@Test func aSmartListShowsTheRemindersThatItsFiltersMatchAndItsDeleteKeepsThem() throws {
 		try requireNoTestTags()
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let first = try space.createList(home)
 		let second = try space.createList(away)
 		let tag = TestTag.name("Smart")
@@ -124,9 +124,12 @@ extension LiveListsTests {
 		#expect(try errorObject(of: ambiguous)["error"] == "ambiguous")
 		#expect(ambiguous.errorOutput.contains(first) && ambiguous.errorOutput.contains(same))
 
-		let again = try liveResult(["smart-lists", "create", "reminders test narrow"] + filters, as: SmartListResult.self)
+		let again = try space.resultWithoutChange(
+			["smart-lists", "create", "reminders test narrow"] + filters,
+			as: SmartListResult.self
+		)
 		#expect(again.change == "none" && again.smartList.id == narrow)
-		let other = try liveRun(["smart-lists", "create", "reminders test narrow", "--flagged", "--json"])
+		let other = try space.runWithoutChange(["smart-lists", "create", "reminders test narrow", "--flagged", "--json"])
 		#expect(other.status == 1 && other.output.isEmpty)
 		#expect(try readSmartLists().filter { $0.name == "reminders test narrow" }.map(\.id) == [narrow])
 
@@ -142,7 +145,7 @@ extension LiveListsTests {
 
 		let owned = [match, unflagged, elsewhere, untagged, later]
 		let before = try owned.map(reminder)
-		let refused = try liveRun(["smart-lists", "delete", narrow, "--json"])
+		let refused = try space.runWithoutChange(["smart-lists", "delete", narrow, "--json"])
 		#expect(refused.status == 2 && refused.output.isEmpty)
 		#expect(try errorObject(of: refused)["error"] == "confirmation-required")
 		#expect(refused.errorOutput.contains("--yes") && refused.errorOutput.contains("--dry-run"))
@@ -152,7 +155,7 @@ extension LiveListsTests {
 		_ = try space.deleteSmartList(narrow)
 		#expect(try readSmartLists().allSatisfy { $0.id != narrow })
 		#expect(try owned.map(reminder) == before)
-		let gone = try liveRun(["smart-lists", "delete", narrow, "--yes", "--json"])
+		let gone = try space.runWithoutChange(["smart-lists", "delete", narrow, "--yes", "--json"])
 		#expect(gone.status == 1)
 		#expect(try errorObject(of: gone)["error"] == "not-found")
 
@@ -163,7 +166,7 @@ extension LiveListsTests {
 	@Test func aSmartListKeepsAUsableFilterWhenItsTagIsRenamedOrDeleted() throws {
 		try requireNoTestTags()
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let list = try space.createList(home)
 		let old = TestTag.name("Before")
 		let new = TestTag.name("After")

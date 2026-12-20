@@ -1,6 +1,8 @@
 import Testing
 
 struct RedactedFailures: TestTrait, SuiteTrait, TestScoping {
+	var gate = WriteGate.live
+
 	var isRecursive: Bool { true }
 
 	func provideScope(
@@ -8,7 +10,8 @@ struct RedactedFailures: TestTrait, SuiteTrait, TestScoping {
 		testCase: Test.Case?,
 		performing function: @concurrent @Sendable () async throws -> Void
 	) async throws {
-		let withhold: IssueHandlingTrait = .compactMapIssues { issue in
+		let withhold: IssueHandlingTrait = .compactMapIssues { [gate] issue in
+			gate.stop()
 			let cause = issue.error.map { " \(type(of: $0))" } ?? ""
 			Issue.record("details withheld\(cause)", sourceLocation: issue.sourceLocation ?? #_sourceLocation)
 			return nil

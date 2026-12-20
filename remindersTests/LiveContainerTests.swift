@@ -7,8 +7,13 @@ private let groupName = "reminders test group"
 private let sectionName = "reminders test section"
 private let laterName = "reminders test later"
 
-private func refusal(_ arguments: [String], exit: Int32 = 1, code: String) throws -> [String: String] {
-	let run = try liveRun(arguments + ["--json"])
+private func refusal(
+	_ arguments: [String],
+	in space: TestSpace,
+	exit: Int32 = 1,
+	code: String
+) throws -> [String: String] {
+	let run = try space.runWithoutChange(arguments + ["--json"])
 	#expect(run.status == exit, "\(arguments)")
 	#expect(run.output.isEmpty, "\(arguments)")
 	let failure = try errorObject(of: run)
@@ -27,7 +32,7 @@ private func reminder(_ id: String) throws -> ShownReminder {
 extension LiveListsTests {
 	@Test func listsAndGroupsKeepTheirRemindersThroughEachChange() throws {
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 
 		let planned = try liveResult(["groups", "create", groupName, "--dry-run"], as: GroupResult.self)
 		#expect(planned.change == "create" && planned.dryRun && planned.group.id == nil)
@@ -35,19 +40,19 @@ extension LiveListsTests {
 
 		let group = try space.createGroup(groupName)
 		let groupURL = "x-apple-reminderkit://REMCDList/\(group)/contents"
-		let again = try liveResult(["groups", "create", groupName], as: GroupResult.self)
+		let again = try space.resultWithoutChange(["groups", "create", groupName], as: GroupResult.self)
 		#expect(again.change == "none" && again.group.id == group && again.group.url == groupURL)
 
 		let plannedList = try write(["lists", "create", first, "--group", groupURL, "--dry-run"])
 		#expect(plannedList.change == "create" && plannedList.list.group?.id == group)
 		let listID = try space.createList(first, in: group)
 		for arguments in [[first], [first, "--group", group], [first, "--group", groupName]] {
-			let unchanged = try write(["lists", "create"] + arguments)
+			let unchanged = try space.resultWithoutChange(["lists", "create"] + arguments, as: WriteResult.self)
 			#expect(unchanged.change == "none" && unchanged.list.id == listID, "\(arguments)")
 		}
 
 		let otherID = try space.createList(second)
-		let conflict = try refusal(["lists", "create", second, "--group", group], code: "usage")
+		let conflict = try refusal(["lists", "create", second, "--group", group], in: space, code: "usage")
 		#expect(conflict["hint"] == "reminders lists edit \(otherID) --group \(group)")
 		#expect(try row(otherID).group == nil)
 
@@ -68,7 +73,7 @@ extension LiveListsTests {
 		#expect(try space.editList(otherID, ["--name", first], name: first).change == "edit")
 		let matches = [["show", first], ["lists", "delete", first, "--dry-run"], ["lists", "create", first]]
 		for arguments in matches {
-			let failure = try refusal(arguments, code: "ambiguous")
+			let failure = try refusal(arguments, in: space, code: "ambiguous")
 			let message = try #require(failure["message"])
 			#expect(message.contains(listID) && message.contains(otherID), "\(message)")
 		}
@@ -85,7 +90,7 @@ extension LiveListsTests {
 		#expect(try space.renameGroup(group, to: renamed).change == "none")
 		#expect(try row(listID).group?.name == renamed)
 
-		let asked = try refusal(["groups", "delete", group], exit: 2, code: "confirmation-required")
+		let asked = try refusal(["groups", "delete", group], in: space, exit: 2, code: "confirmation-required")
 		#expect(asked["message"] == "groups delete removes the group '\(renamed)'. Its 2 lists stay. Nothing was deleted.")
 		let preview = try liveResult(["groups", "delete", renamed, "--dry-run"], as: GroupResult.self)
 		#expect(preview.change == "delete" && preview.dryRun && preview.group.lists.count == 2)
@@ -96,24 +101,25 @@ extension LiveListsTests {
 		#expect(try row(otherID).group == nil)
 		#expect(try shownList(otherID) == members)
 		#expect(try !readGroups().contains { $0.id == group })
-		_ = try refusal(["groups", "delete", group, "--yes"], code: "not-found")
+		_ = try refusal(["groups", "delete", group, "--yes"], in: space, code: "not-found")
 		try space.requireOwned()
 		try space.requireOutsideUnchanged()
+		try space.dismantle()
 	}
 
 	@Test func sectionsAndMovesKeepTheFieldsAndRelationships() throws {
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let home = try space.createList(first)
 		let away = try space.createList(second)
 
 		let planned = try liveResult(["sections", "create", sectionName, "--list", home, "--dry-run"], as: SectionResult.self)
 		#expect(planned.change == "create" && planned.dryRun && planned.section.id == nil)
 		let soon = try space.createSection(sectionName, in: home)
-		let again = try liveResult(["sections", "create", sectionName, "--list", home], as: SectionResult.self)
+		let again = try space.resultWithoutChange(["sections", "create", sectionName, "--list", home], as: SectionResult.self)
 		#expect(again.change == "none" && again.section.id == soon)
 		let far = try space.createSection(sectionName, in: away)
-		let both = try refusal(["sections", "delete", sectionName, "--dry-run"], code: "ambiguous")
+		let both = try refusal(["sections", "delete", sectionName, "--dry-run"], in: space, code: "ambiguous")
 		let message = try #require(both["message"])
 		#expect(message.contains(soon) && message.contains(far), "\(message)")
 		let scoped = try liveResult(["sections", "--list", away], as: [ShownSection].self)
@@ -179,17 +185,17 @@ extension LiveListsTests {
 		#expect(nested.parentID == twoID && nested.section?.id == soon && nested.title == three.title)
 		#expect(try reminder(twoID).subtaskIDs == [threeID])
 		#expect(try space.move(threeID, ["--parent", twoID]).change == "none")
-		_ = try refusal(["move", threeID, "--parent", threeID], code: "usage")
-		_ = try refusal(["move", oneID, "--parent", twoID], code: "usage")
-		_ = try refusal(["move", twoID, "--parent", threeID], code: "usage")
-		_ = try refusal(["move", twoID, "--section", far, "--list", home], code: "usage")
+		_ = try refusal(["move", threeID, "--parent", threeID], in: space, code: "usage")
+		_ = try refusal(["move", oneID, "--parent", twoID], in: space, code: "usage")
+		_ = try refusal(["move", twoID, "--parent", threeID], in: space, code: "usage")
+		_ = try refusal(["move", twoID, "--section", far, "--list", home], in: space, code: "usage")
 
 		#expect(try space.move(threeID, ["--list", home]).change == "move")
 		#expect(try reminder(threeID).parentID == nil)
 		#expect(try reminder(threeID).section?.id == soon)
 		#expect(try reminder(twoID).subtaskIDs == [])
 
-		let elsewhere = try refusal(["move", oneID, "--section", far], code: "usage")
+		let elsewhere = try refusal(["move", oneID, "--section", far], in: space, code: "usage")
 		#expect(elsewhere["hint"] == "Name that list: --list \(away)")
 		#expect(try reminder(oneID).list.id == home)
 		#expect(try space.move(oneID, ["--section", far, "--list", away]).change == "move")
@@ -207,7 +213,7 @@ extension LiveListsTests {
 		#expect(try reminder(threeID).section?.name == renamed)
 		#expect(try reminder(twoID).section?.id == soon)
 
-		let asked = try refusal(["sections", "delete", soon], exit: 2, code: "confirmation-required")
+		let asked = try refusal(["sections", "delete", soon], in: space, exit: 2, code: "confirmation-required")
 		#expect(asked["message"] == "sections delete removes the section '\(sectionName)'. Its 1 reminder stays in the list. Nothing was deleted.")
 		let preview = try liveResult(["sections", "delete", soon, "--dry-run"], as: SectionResult.self)
 		#expect(preview.change == "delete" && preview.dryRun)
@@ -217,8 +223,9 @@ extension LiveListsTests {
 		#expect(kept.list.id == home && kept.section == nil && kept.title == two.title)
 		#expect(try reminder(threeID).section?.id == later)
 		#expect(try reminder(oneID).section?.id == far)
-		_ = try refusal(["sections", "delete", soon, "--yes"], code: "not-found")
+		_ = try refusal(["sections", "delete", soon, "--yes"], in: space, code: "not-found")
 		try space.requireOwned()
 		try space.requireOutsideUnchanged()
+		try space.dismantle()
 	}
 }

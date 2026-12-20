@@ -24,8 +24,8 @@ private func day(after days: Int) -> String {
 	return formatter.string(from: Calendar.current.date(byAdding: .day, value: days, to: Date())!)
 }
 
-private func refusal(_ arguments: [String], code: String = "usage") throws {
-	let run = try liveRun(arguments + ["--json"])
+private func refusal(_ arguments: [String], in space: TestSpace, code: String = "usage") throws {
+	let run = try space.runWithoutChange(arguments + ["--json"])
 	#expect(run.status == 1, "\(arguments)")
 	#expect(run.output.isEmpty, "\(arguments)")
 	#expect(try errorObject(of: run)["error"] == code, "\(arguments)")
@@ -48,7 +48,7 @@ private func requireAllFields(_ found: ShownReminder, title: String) {
 extension LiveListsTests {
 	@Test func eachFieldIsWrittenReadChangedKeptThroughMovesAndCleared() throws {
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let home = try space.createList(first)
 		let away = try space.createList(second)
 
@@ -67,8 +67,8 @@ extension LiveListsTests {
 		let datedID = try #require(dated.id)
 		#expect(try space.changed([datedID], ["edit", datedID, "--due", "tomorrow"]).change == "edit")
 		#expect(try reminder(datedID).due == day(after: 1))
-		try refusal(["edit", datedID, "--due", "next monday"])
-		try refusal(["edit", id, "--no-due"])
+		try refusal(["edit", datedID, "--due", "next monday"], in: space)
+		try refusal(["edit", id, "--no-due"], in: space)
 		#expect(try space.changed([datedID], ["edit", datedID, "--no-due"]).change == "edit")
 		#expect(try reminder(datedID).due == nil)
 		let repeatWithNoDue = try space.change([datedID], ["edit", datedID, "--repeat", "daily"])
@@ -134,11 +134,12 @@ extension LiveListsTests {
 		#expect(try space.changed([childID], ["edit", childID] + clearFlags).change == "none")
 		try space.requireOwned()
 		try space.requireOutsideUnchanged()
+		try space.dismantle()
 	}
 
 	@Test func remindersAreCompletedAndUncompletedWithNoDuplicateEffect() throws {
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let list = try space.createList(first)
 
 		let fields = ["--notes", note, "--priority", "low", "--flagged", "--due", "2030-03-03"]
@@ -152,7 +153,7 @@ extension LiveListsTests {
 		let preview = try reminderWrite(["complete", siblingID, "--dry-run"])
 		#expect(preview.dryRun && preview.change == "complete" && preview.changedReminderCount == 1)
 		#expect(try !reminder(siblingID).completed)
-		try refusal(["complete", siblingID, "00000000-0000-4000-8000-000000000000"], code: "not-found")
+		try refusal(["complete", siblingID, "00000000-0000-4000-8000-000000000000"], in: space, code: "not-found")
 		try space.requireOwned()
 
 		let done = try space.changed([siblingID], ["complete", siblingID, siblingID])
@@ -191,11 +192,12 @@ extension LiveListsTests {
 		#expect(space.reminders.isEmpty)
 		try space.requireOwned()
 		try space.requireOutsideUnchanged()
+		try space.dismantle()
 	}
 
 	@Test func completingARepeatingReminderLeavesOneCompletedAndOneNextOccurrence() throws {
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let list = try space.createList(first)
 
 		let fields = ["--due", "2030-04-04T08:00", "--repeat", "weekly", "--notes", note, "--priority", "high"]
@@ -224,5 +226,6 @@ extension LiveListsTests {
 		#expect(try shown(list).count == 2)
 		try space.requireOwned()
 		try space.requireOutsideUnchanged()
+		try space.dismantle()
 	}
 }

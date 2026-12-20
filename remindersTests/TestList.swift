@@ -28,8 +28,9 @@ struct WriteResult: Decodable {
 	let removedReminderCount: Int
 }
 
-func liveRun(_ arguments: [String]) throws -> ToolRun {
-	try BuiltTool.run(arguments, timeLimit: 90)
+func liveRun(_ arguments: [String], revalidating: (() throws -> Void)? = nil, gate: WriteGate = .live) throws -> ToolRun {
+	try gate.authorize(arguments, revalidate: revalidating)
+	return try BuiltTool.run(arguments, timeLimit: 90)
 }
 
 func readLists() throws -> [ListRow] {
@@ -38,8 +39,8 @@ func readLists() throws -> [ListRow] {
 	return try JSONDecoder().decode([ListRow].self, from: Data(run.output.utf8))
 }
 
-func write(_ arguments: [String]) throws -> WriteResult {
-	let run = try liveRun(arguments + ["--json"])
+func write(_ arguments: [String], revalidating: (() throws -> Void)? = nil) throws -> WriteResult {
+	let run = try liveRun(arguments + ["--json"], revalidating: revalidating)
 	try #require(run.status == 0, "\(run.errorOutput)")
 	return try JSONDecoder().decode(WriteResult.self, from: Data(run.output.utf8))
 }
@@ -144,14 +145,18 @@ func shown(_ reference: String) throws -> [ShownReminder] {
 	try shownList(reference).reminders
 }
 
-func liveResult<Result: Decodable>(_ arguments: [String], as type: Result.Type = Result.self) throws -> Result {
-	let run = try liveRun(arguments + ["--json"])
+func liveResult<Result: Decodable>(
+	_ arguments: [String],
+	as type: Result.Type = Result.self,
+	revalidating: (() throws -> Void)? = nil
+) throws -> Result {
+	let run = try liveRun(arguments + ["--json"], revalidating: revalidating)
 	try #require(run.status == 0, "\(arguments): \(run.errorOutput)")
 	return try JSONDecoder().decode(Result.self, from: Data(run.output.utf8))
 }
 
-func reminderWrite(_ arguments: [String]) throws -> ReminderResult {
-	try liveResult(arguments)
+func reminderWrite(_ arguments: [String], revalidating: (() throws -> Void)? = nil) throws -> ReminderResult {
+	try liveResult(arguments, revalidating: revalidating)
 }
 
 final class Ledger {
@@ -164,22 +169,28 @@ final class Ledger {
 	}
 
 	static let folder = URL.applicationSupportDirectory.appending(path: "io.decoding.reminders-tests")
-	private static let file = folder.appending(path: "ledger.json")
 
+	private let file: URL
 	private let lock: Int32
 	private(set) var entries: [Entry]
 
-	init() throws {
+	init(folder: URL = Ledger.folder) throws {
 		try FileManager.default.createDirectory(
-			at: Self.folder,
+			at: folder,
 			withIntermediateDirectories: true,
 			attributes: [.posixPermissions: 0o700]
 		)
-		lock = open(Self.folder.appending(path: "lock").path, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK, 0o600)
+		file = folder.appending(path: "ledger.json")
+		lock = open(folder.appending(path: "lock").path, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK, 0o600)
 		try #require(lock >= 0, "another test run holds the ledger")
-		entries = FileManager.default.fileExists(atPath: Self.file.path)
-			? try JSONDecoder().decode([Entry].self, from: Data(contentsOf: Self.file))
+		entries = FileManager.default.fileExists(atPath: file.path)
+			? try JSONDecoder().decode([Entry].self, from: Data(contentsOf: file))
 			: []
+	}
+
+	func halt() throws {
+		entries.append(Entry(intent: Date(), kind: "stopped"))
+		try save()
 	}
 
 	deinit {
@@ -189,7 +200,7 @@ final class Ledger {
 	func requireNoOpenEntry() throws {
 		try #require(
 			entries.allSatisfy { $0.outcome != nil },
-			"an earlier write is not settled: make no write before a person compares Reminders with \(Self.file.path)"
+			"an earlier write is not settled: make no write before a person compares Reminders with \(file.path)"
 		)
 	}
 
@@ -201,7 +212,7 @@ final class Ledger {
 	func requireSettledChanges() throws {
 		try #require(
 			entries.allSatisfy { $0.outcome != nil || $0.id != nil },
-			"a write is not settled: make no write before a person compares Reminders with \(Self.file.path)"
+			"a write is not settled: make no write before a person compares Reminders with \(file.path)"
 		)
 	}
 
@@ -221,8 +232,8 @@ final class Ledger {
 	}
 
 	private func save() throws {
-		try JSONEncoder().encode(entries).write(to: Self.file, options: .atomic)
-		try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.file.path)
+		try JSONEncoder().encode(entries).write(to: file, options: .atomic)
+		try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
 	}
 }
 
@@ -230,42 +241,113 @@ final class TestList {
 	static let name = "reminders test"
 
 	let id: String
-	private let ledger: AnyObject
+	private let ledger: Ledger
 	private let otherLists: Set<String>
-	private var added: Set<String> = []
+	private var added: [String: ShownReminder] = [:]
+	private var isDeleted = false
+	private var isFinished = false
 
 	var url: String { "x-apple-reminderkit://REMCDList/\(id)/contents" }
 
-	private init(id: String, ledger: AnyObject, otherLists: Set<String>) {
+	private init(id: String, ledger: Ledger, otherLists: Set<String>) {
 		self.id = id
 		self.ledger = ledger
 		self.otherLists = otherLists
 	}
 
 	func add(_ title: String, subtaskOf parent: ShownReminder? = nil) throws -> ShownReminder {
-		let ledger = ledger as! Ledger
-		let before = try requireOwnedContents()
 		let parentID = parent?.id
-		try #require(parentID.map(added.contains) ?? true, "stopped: the parent is not a reminder of this test")
+		try #require(parentID.map { added[$0] != nil } ?? true, "stopped: the parent is not a reminder of this test")
+		try ledger.requireSettledChanges()
+		let before = added
 		try ledger.intend(reminderIn: id)
-		do {
-			let target = parentID.map { ["--parent", $0] } ?? ["--list", id]
-			let result = try reminderWrite(["add", title] + target)
-			let reminder = try #require(result.reminder)
-			let reminderID = try #require(reminder.id)
-			try #require(result.change == "create" && !result.dryRun && reminder.title == title)
-			try #require(reminder.list.id == id && reminder.parentID == parentID)
-			try #require(before.allSatisfy { $0.id != reminderID }, "the add gave a reminder that existed before")
-			try ledger.record(id: reminderID)
-			try ledger.settle(id: reminderID, "created")
-			added.insert(reminderID)
-			return reminder
-		} catch {
-			if let now = try? shown(id), now.allSatisfy({ added.contains($0.id ?? "") }), now.count == before.count {
-				try ledger.settle(id: nil, "nothing was created")
-			}
-			throw error
+		let target = parentID.map { ["--parent", $0] } ?? ["--list", id]
+		let result = try reminderWrite(["add", title] + target, revalidating: requireExpectedState)
+		let reminder = try #require(result.reminder)
+		let reminderID = try #require(reminder.id)
+		try #require(result.change == "create" && !result.dryRun && reminder.title == title)
+		try #require(reminder.list.id == id && reminder.parentID == parentID)
+		try #require(before[reminderID] == nil, "the add gave a reminder that existed before")
+		try ledger.record(id: reminderID)
+		let after = try members()
+		try OwnedReminders.require(after, follows: before, changing: Set([parentID].compactMap(\.self)), adding: [reminderID])
+		added = after
+		try ledger.settle(id: reminderID, "created")
+		return reminder
+	}
+
+	@discardableResult
+	func delete(_ references: [String]) throws -> ReminderResult {
+		let preview = try reminderWrite(["delete", "--dry-run"] + references)
+		let removing = Set(preview.reminders?.compactMap(\.id) ?? [])
+		try #require(
+			!removing.isEmpty && removing.allSatisfy { added[$0] != nil },
+			"stopped: the delete would remove a reminder that this test does not know"
+		)
+		try ledger.requireSettledChanges()
+		let before = added
+		try ledger.intend(kind: "delete reminders")
+		let result = try reminderWrite(["delete"] + references, revalidating: requireExpectedState)
+		try #require(Set(result.reminders?.compactMap(\.id) ?? []) == removing)
+		let after = try members()
+		let parents = Set(removing.compactMap { before[$0]?.parentID }).subtracting(removing)
+		try OwnedReminders.require(after, follows: before, changing: parents, removing: removing)
+		added = after
+		try ledger.settle(id: nil, "done")
+		return result
+	}
+
+	@discardableResult
+	func deleteList() throws -> WriteResult {
+		try ledger.requireSettledChanges()
+		try ledger.intend(kind: "delete list")
+		let result = try write(["lists", "delete", id, "--yes"], revalidating: requireExpectedState)
+		try #require(result.change == "delete" && !result.dryRun && result.list.id == id)
+		try acceptDeletion()
+		return result
+	}
+
+	func startInterruptibleDelete() throws -> StuckTool {
+		let arguments = ["lists", "delete", id, "--yes"]
+		try ledger.requireSettledChanges()
+		try ledger.intend(kind: "delete list")
+		try WriteGate.live.authorize(arguments, revalidate: requireOwnedAndEmpty)
+		return try StuckTool(arguments)
+	}
+
+	func acceptDeletion() throws {
+		let rows = try readLists()
+		try #require(rows.allSatisfy { $0.id != id && !Self.isTestName($0.name) }, "the test list is still there")
+		added = [:]
+		isDeleted = true
+		try ledger.settle(id: nil, "done")
+	}
+
+	func runWithoutChange(_ arguments: [String]) throws -> ToolRun {
+		guard WriteGate.isMutation(arguments) else { return try liveRun(arguments) }
+		try ledger.requireSettledChanges()
+		try ledger.intend(kind: "no change")
+		let run = try liveRun(arguments, revalidating: requireExpectedState)
+		try requireExpectedState()
+		try ledger.settle(id: nil, "nothing changed")
+		return run
+	}
+
+	func stopUnlessFinished() throws {
+		try WriteGate.live.finish(done: isFinished, ledger)
+	}
+
+	private func members() throws -> [String: ShownReminder] {
+		Dictionary(try shown(id).map { ($0.id ?? "", $0) }, uniquingKeysWith: { first, _ in first })
+	}
+
+	private func requireExpectedState() throws {
+		guard isDeleted else {
+			try requireOwnedContents()
+			return
 		}
+		let rows = try readLists()
+		try #require(rows.allSatisfy { $0.id != id && !Self.isTestName($0.name) }, "stopped: a test list is back")
 	}
 
 	@discardableResult
@@ -273,34 +355,28 @@ final class TestList {
 		let named = try readLists().filter { Self.isTestName($0.name) }
 		try #require(named.map(\.id) == [id], "stopped: the lists with the test name changed")
 		try #require(named[0].group == nil, "stopped: the test list changed")
-		let members = try shown(id)
-		let unknown = members.count { member in
-			!added.contains(member.id ?? "") || member.list.id != id || member.completed
-				|| !member.subtaskIDs.allSatisfy(added.contains)
-		}
-		try #require(unknown == 0, "stopped: the test list has \(unknown) reminders that this test does not know")
-		try #require(named[0].incompleteCount == members.count, "stopped: the count of the test list differs")
+		let ordered = try shown(id)
+		let current = Dictionary(ordered.map { ($0.id ?? "", $0) }, uniquingKeysWith: { first, _ in first })
+		try OwnedReminders.require(current, follows: added)
+		try #require(current.count == ordered.count, "stopped: two reminders have one ID")
+		try #require(named[0].incompleteCount == ordered.count, "stopped: the count of the test list differs")
 		let preview = try write(["lists", "delete", id, "--dry-run"])
-		try #require(preview.list.id == id && preview.removedReminderCount == members.count, "stopped: unknown contents")
-		return members
+		try #require(preview.list.id == id && preview.removedReminderCount == ordered.count, "stopped: unknown contents")
+		return ordered
 	}
 
 	static func create() throws -> TestList {
 		let (ledger, others) = try prepare()
 		try ledger.intend()
-		do {
-			let created = try write(["lists", "create", name])
-			let id = try #require(created.list.id)
-			try #require(created.change == "create" && !created.dryRun && created.list.name == name)
-			try #require(!others.contains { $0.hasPrefix(id) }, "the create gave a list that existed before")
-			try ledger.record(id: id)
-			return TestList(id: id, ledger: ledger, otherLists: others)
-		} catch {
-			if try readLists().allSatisfy({ !isTestName($0.name) }) {
-				try ledger.settle(id: nil, "nothing was created")
-			}
-			throw error
-		}
+		let created = try write(["lists", "create", name], revalidating: {
+			let rows = try readLists()
+			try #require(identities(rows) == others, "stopped: the lists changed")
+		})
+		let id = try #require(created.list.id)
+		try #require(created.change == "create" && !created.dryRun && created.list.name == name)
+		try #require(!others.contains { $0.hasPrefix(id) }, "the create gave a list that existed before")
+		try ledger.record(id: id)
+		return TestList(id: id, ledger: ledger, otherLists: others)
 	}
 
 	static func planCreate() throws -> WriteResult {
@@ -310,7 +386,7 @@ final class TestList {
 		let rows = try readLists()
 		try #require(rows.allSatisfy { !isTestName($0.name) }, "the dry run made a list")
 		let unchanged = identities(rows) == others
-		#expect(unchanged, "the lists changed during a dry run")
+		try #require(unchanged, "the lists changed during a dry run")
 		try ledger.settle(id: nil, "nothing was created")
 		return try planned.get()
 	}
@@ -325,25 +401,26 @@ final class TestList {
 	}
 
 	func delete() throws {
-		if try readLists().contains(where: { $0.id == id || Self.isTestName($0.name) }) {
-			if try readLists().contains(where: { $0.id == id && $0.incompleteCount > 0 }) {
-				let members = try requireOwnedContents()
-				let result = try reminderWrite(["delete"] + members.reversed().compactMap(\.id))
+		if !isDeleted {
+			let members = try requireOwnedContents()
+			if !members.isEmpty {
+				let result = try delete(members.reversed().compactMap(\.id))
 				try #require(result.removedReminderCount == members.count)
-				try #require(try requireOwnedContents().isEmpty, "the test reminders are still there")
 			}
 			try requireOwnedAndEmpty()
-			let deleted = try write(["lists", "delete", id, "--yes"])
-			try #require(deleted.change == "delete" && !deleted.dryRun && deleted.list.id == id)
+			try deleteList()
 		}
 		let rows = try readLists()
 		try #require(rows.allSatisfy { $0.id != id && !Self.isTestName($0.name) }, "the test list is still there")
 		let unchanged = Self.identities(rows) == otherLists
-		#expect(unchanged, "the lists that existed before the test changed")
-		try (ledger as! Ledger).settle(id: id, "deleted")
+		try #require(unchanged, "the lists that existed before the test changed")
+		try ledger.settle(id: id, "deleted")
+		isDeleted = true
+		isFinished = true
 	}
 
 	static func prepare() throws -> (Ledger, Set<String>) {
+		try WriteGate.live.requireOpen()
 		let ledger = try Ledger()
 		try ledger.requireNoOpenEntry()
 		let rows = try readLists()

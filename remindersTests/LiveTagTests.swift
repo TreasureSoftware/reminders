@@ -44,7 +44,7 @@ extension LiveListsTests {
 	@Test func aTagNameLeavesTheTagsWhenNoReminderHasIt() throws {
 		try requireNoTestTags()
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let list = try space.createList(home)
 		let name = TestTag.name("Only")
 
@@ -66,7 +66,7 @@ extension LiveListsTests {
 	@Test func theSpellingOfATagIsReusedAtOnceByAddAndEdit() throws {
 		try requireNoTestTags()
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let list = try space.createList(home)
 		let name = TestTag.name("AtOnce")
 		let target = try space.add("reminders test target", ["--list", list])
@@ -94,7 +94,7 @@ extension LiveListsTests {
 	@Test func tagsAreAddedReadFilteredRenamedAndDeletedWithNoOtherChange() throws {
 		try requireNoTestTags()
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let first = try space.createList(home)
 		let second = try space.createList(away)
 		let shared = TestTag.name("Shared")

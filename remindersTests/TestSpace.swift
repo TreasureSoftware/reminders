@@ -187,6 +187,11 @@ private struct Outside: Equatable {
 		contents.values.contains { list in list.reminders.contains { $0.id == id } }
 	}
 
+	var contentIDs: Set<String> {
+		Set(contents.values.flatMap { $0.reminders.compactMap(\.id) + $0.sections.map(\.id) })
+			.union(sections.compactMap(\.id))
+	}
+
 	func identities() throws -> Identities {
 		let members = contents.values.flatMap(\.reminders)
 		return Identities(
@@ -207,14 +212,15 @@ private struct Outside: Equatable {
 final class TestSpace {
 	private let ledger: Ledger
 	private let outside: Outside
-	private(set) var lists: [String: String] = [:]
+	private(set) var lists: [String: (name: String, groupID: String?)] = [:]
 	private(set) var groups: [String: String] = [:]
 	private(set) var sections: [String: (name: String, listID: String)] = [:]
 	private(set) var smartLists: [String: ShownSmartList] = [:]
-	private(set) var reminders: Set<String> = []
-	private(set) var completed: Set<String> = []
-	private(set) var templates: [String: String] = [:]
-	private var comparesAfterEachDelete = false
+	private(set) var templates: [String: OwnedTemplate] = [:]
+	private var contents: [String: ShownReminder] = [:]
+	private var isDismantled = false
+
+	var reminders: Set<String> { Set(contents.keys) }
 
 	init() throws {
 		ledger = try TestList.prepare().0
@@ -237,21 +243,27 @@ final class TestSpace {
 
 	func changeTag(_ arguments: [String], of names: [String]) throws -> ToolRun {
 		let affected = try Set(names.flatMap { try carriers(of: $0) })
-		return try change(affected.sorted(), ["tags"] + arguments)
+		return try change(affected.sorted(), ["tags"] + arguments) { [self] in
+			let now = try Set(names.flatMap { try carriers(of: $0) })
+			try #require(now == affected, "stopped: the reminders that have the tag changed")
+		}
 	}
 
 	func requireOwned() throws {
 		try ledger.requireSettledChanges()
+		try requireObjects()
+	}
+
+	private func requireObjects() throws {
 		let made = try readTemplates().filter { TestList.isTestName($0.name) }
 		try #require(Set(made.map(\.id)) == Set(templates.keys), "stopped: the templates with the test name changed")
-		try #require(made.allSatisfy { templates[$0.id] == $0.name }, "stopped: a test template changed")
+		try #require(made.allSatisfy { templates[$0.id]?.name == $0.name }, "stopped: a test template changed")
 		let smart = try readSmartLists().filter { TestList.isTestName($0.name) }
-		try #require(Set(smart.map(\.id)) == Set(smartLists.keys), "stopped: the smart lists with the test name changed")
-		try #require(smart.allSatisfy { smartLists[$0.id]?.name == $0.name }, "stopped: a test smart list changed")
+		_ = try OwnedSmartLists.accept(smart, follows: smartLists)
 		let rows = try readLists().filter { TestList.isTestName($0.name) }
 		try #require(Set(rows.map(\.id)) == Set(lists.keys), "stopped: the lists with the test name changed")
 		try #require(
-			rows.allSatisfy { lists[$0.id] == $0.name && ($0.group.map { groups[$0.id] != nil } ?? true) },
+			rows.allSatisfy { lists[$0.id]?.name == $0.name && lists[$0.id]?.groupID == $0.group?.id },
 			"stopped: a test list changed"
 		)
 		let named = try readGroups().filter { TestList.isTestName($0.name) }
@@ -270,190 +282,159 @@ final class TestSpace {
 			},
 			"stopped: a test section changed"
 		)
-		var seen: Set<String> = []
+		var current: [ShownReminder] = []
 		for row in rows {
-			let members = try shown(row.id)
-			let unknown = members.count { member in
-				!reminders.contains(member.id ?? "") || member.list.id != row.id
-					|| member.completed != completed.contains(member.id ?? "")
-					|| !member.subtaskIDs.allSatisfy(reminders.contains)
-			}
-			try #require(unknown == 0, "stopped: a test list has \(unknown) reminders that this test does not know")
-			try #require(row.incompleteCount == members.count { !$0.completed }, "stopped: the count of a test list differs")
-			seen.formUnion(members.compactMap(\.id))
+			let listed = try shown(row.id)
+			try #require(listed.allSatisfy { $0.list.id == row.id }, "stopped: a test list shows another list")
+			try #require(row.incompleteCount == listed.count { !$0.completed }, "stopped: the count of a test list differs")
+			current += listed
 		}
-		try #require(seen == reminders, "stopped: a reminder of this test is not in a test list")
+		let byID = Dictionary(current.map { ($0.id ?? "", $0) }, uniquingKeysWith: { first, _ in first })
+		try #require(byID.count == current.count, "stopped: two reminders have one ID")
+		try OwnedReminders.require(byID, follows: contents)
 	}
 
 	func requireOutsideUnchanged() throws {
 		let owned = Set(lists.keys).union(groups.keys).union(sections.keys).union(smartLists.keys).union(templates.keys)
 		let now = try Outside.read(without: owned)
-		let sameLists = now.lists == outside.lists
-		#expect(sameLists, "the lists that existed before the test changed")
-		let sameGroups = now.groups == outside.groups
-		#expect(sameGroups, "the groups that existed before the test changed")
-		let sameSections = now.sections == outside.sections
-		#expect(sameSections, "the sections that existed before the test changed")
-		let sameContents = now.contents == outside.contents
-		#expect(sameContents, "the reminders of the other lists changed")
-		let sameTags = now.tags == outside.tags
-		#expect(sameTags, "the tags that existed before the test changed")
-		let sameSmartLists = now.smartLists == outside.smartLists
-		#expect(sameSmartLists, "the smart lists that existed before the test changed")
-		let sameTemplates = now.templates == outside.templates
-		#expect(sameTemplates, "the templates that existed before the test changed")
 		let identity = try now.identities() == outside.identities()
 		print(#"{"postStrictEqual":\#(now == outside),"postIdentityEqual":\#(identity)}"#)
-		#expect(identity, "an object that existed before the test changed")
-	}
-
-	private func compareAfterDelete() throws {
-		if comparesAfterEachDelete {
-			try requireOutsideUnchanged()
-		}
+		let sameLists = now.lists == outside.lists
+		try #require(sameLists, "the lists that existed before the test changed")
+		let sameGroups = now.groups == outside.groups
+		try #require(sameGroups, "the groups that existed before the test changed")
+		let sameSections = now.sections == outside.sections
+		try #require(sameSections, "the sections that existed before the test changed")
+		let sameContents = now.contents == outside.contents
+		try #require(sameContents, "the reminders of the other lists changed")
+		let sameTags = now.tags == outside.tags
+		try #require(sameTags, "the tags that existed before the test changed")
+		let sameSmartLists = now.smartLists == outside.smartLists
+		try #require(sameSmartLists, "the smart lists that existed before the test changed")
+		let sameTemplates = now.templates == outside.templates
+		try #require(sameTemplates, "the templates that existed before the test changed")
+		try #require(identity, "an object that existed before the test changed")
 	}
 
 	func createTemplate(_ name: String, from listID: String) throws -> String {
 		try #require(TestList.isTestName(name), "stopped: the name is not a test name")
 		try #require(lists[listID] != nil, "stopped: the list is not a list of this test")
-		try requireOwned()
-		comparesAfterEachDelete = true
+		try ledger.requireSettledChanges()
+		let source = TemplateShape(try shownList(listID))
 		try ledger.intend(kind: "template")
-		let run = try liveRun(["templates", "create", name, "--from", listID, "--json"])
-		if run.status != 0 {
-			let found = try readTemplates().filter { $0.name == name && templates[$0.id] == nil }
-			if found.isEmpty {
-				try ledger.settle(id: nil, "nothing was created")
-			} else if found.count == 1 {
-				try record(found[0].id, "created by a failed create")
-				templates[found[0].id] = name
-			}
-		}
-		try #require(run.status == 0, "\(run.errorOutput)")
-		let result = try JSONDecoder().decode(TemplateResult.self, from: Data(run.output.utf8))
+		let result = try liveResult(
+			["templates", "create", name, "--from", listID],
+			as: TemplateResult.self,
+			revalidating: requireObjects
+		)
 		let id = try #require(result.template.id)
 		try #require(result.change == "create" && !result.dryRun && result.template.name == name && result.listID == listID)
-		try #require(!outside.templates.contains { $0.id == id }, "the create gave a template that existed before")
+		try #require(templates[id] == nil && !outside.templates.contains { $0.id == id }, "the create gave an old template")
 		try record(id)
-		templates[id] = name
-		try #require(try readTemplates().contains(ShownTemplate(id: id, name: name)), "the new template reads back differently")
+		templates[id] = OwnedTemplate(name: name, source: source)
+		try requireObjects()
 		return id
 	}
 
 	func deleteTemplate(_ id: String) throws -> TemplateResult {
-		try #require(templates[id] != nil, "stopped: the template is not a template of this test")
-		let result = try change("delete template") {
-			let result = try liveResult(["templates", "delete", id, "--yes"], as: TemplateResult.self)
+		let template = try #require(templates[id], "stopped: the template is not a template of this test")
+		try template.requireProven()
+		let result = try mutate("delete template") {
+			let result = try liveResult(
+				["templates", "delete", id, "--yes"],
+				as: TemplateResult.self,
+				revalidating: requireObjects
+			)
 			try #require(result.change == "delete" && !result.dryRun && result.template.id == id)
 			templates[id] = nil
 			try ledger.settleCreation(of: id)
 			return result
 		}
-		try compareAfterDelete()
+		try requireOutsideUnchanged()
 		return result
 	}
 
-	func createList(_ name: String, from templateID: String, of source: ShownList, in groupID: String? = nil) throws -> String {
+	func createList(_ name: String, from templateID: String, in groupID: String? = nil) throws -> String {
 		try #require(TestList.isTestName(name), "stopped: the name is not a test name")
-		try #require(templates[templateID] != nil, "stopped: the template is not a template of this test")
-		try requireOwned()
+		let template = try #require(templates[templateID], "stopped: the template is not a template of this test")
+		try ledger.requireSettledChanges()
 		try ledger.intend(kind: "list")
 		let target = groupID.map { ["--group", $0] } ?? []
-		let run = try liveRun(["lists", "create", name, "--template", templateID, "--json"] + target)
-		if run.status != 0 {
-			let found = try readLists().filter { $0.name == name && lists[$0.id] == nil }
-			if found.isEmpty {
-				try ledger.settle(id: nil, "nothing was created")
-			} else if found.count == 1 {
-				try record(found[0].id, "created by a failed create")
-				lists[found[0].id] = name
-				try adoptContents(of: found[0].id, copiedFrom: source)
-			}
-		}
-		try #require(run.status == 0, "\(run.errorOutput)")
-		let result = try JSONDecoder().decode(WriteResult.self, from: Data(run.output.utf8))
+		let result = try write(["lists", "create", name, "--template", templateID] + target, revalidating: requireObjects)
 		let id = try #require(result.list.id)
 		try #require(result.change == "create" && !result.dryRun && result.list.name == name)
 		try #require(result.list.group?.id == groupID)
-		try #require(!outside.lists.contains { $0.hasPrefix(id) }, "the create gave a list that existed before")
+		try #require(lists[id] == nil && !outside.lists.contains { $0.hasPrefix(id) }, "the create gave an old list")
 		try record(id)
-		lists[id] = name
-		try adoptContents(of: id, copiedFrom: source)
-		return id
-	}
-
-	private func adoptContents(of listID: String, copiedFrom source: ShownList) throws {
-		let made = try shownList(listID)
-		let titles = Set(source.reminders.map(\.title))
-		let names = Set(source.sections.map(\.name))
-		try #require(
-			made.reminders.allSatisfy { member in
-				titles.contains(member.title) && member.list.id == listID
-					&& member.id.map { !reminders.contains($0) && !outside.holds(reminder: $0) } ?? false
-			},
-			"stopped: the new list has a reminder that is not a copy of a test reminder"
-		)
-		try #require(
-			made.sections.allSatisfy { section in
-				names.contains(section.name) && sections[section.id] == nil && !outside.sections.contains { $0.id == section.id }
-			},
-			"stopped: the new list has a section that is not a copy of a test section"
+		lists[id] = (name, groupID)
+		let made = try shownList(id)
+		try CopyProof.require(
+			made,
+			again: try shownList(id),
+			listID: id,
+			matches: template.source,
+			existing: outside.contentIDs.union(reminders).union(sections.keys)
 		)
 		for section in made.sections {
 			try ledger.intend(kind: "copied section")
 			try record(section.id)
-			sections[section.id] = (section.name, listID)
+			sections[section.id] = (section.name, id)
 		}
-		for id in made.reminders.compactMap(\.id) {
+		for reminder in made.reminders {
+			let reminderID = try #require(reminder.id)
 			try ledger.intend(kind: "copied reminder")
-			try record(id, "created")
-			reminders.insert(id)
+			try record(reminderID, "created")
+			contents[reminderID] = reminder
 		}
-		completed.formUnion(made.reminders.filter(\.completed).compactMap(\.id))
+		templates[templateID]?.isProven = true
+		try requireObjects()
+		return id
 	}
 
 	func createSmartList(_ name: String, _ filters: [String]) throws -> String {
 		try #require(TestList.isTestName(name), "stopped: the name is not a test name")
-		try requireOwned()
+		try ledger.requireSettledChanges()
 		try ledger.intend(kind: "smart list")
-		let run = try liveRun(["smart-lists", "create", name, "--json"] + filters)
-		if run.status != 0 {
-			let found = try readSmartLists().filter { $0.name == name && smartLists[$0.id] == nil }
-			if found.isEmpty {
-				try ledger.settle(id: nil, "nothing was created")
-			} else if found.count == 1 {
-				try record(found[0].id, "created by a failed create")
-				smartLists[found[0].id] = found[0]
-			}
-		}
-		try #require(run.status == 0, "\(run.errorOutput)")
-		let result = try JSONDecoder().decode(SmartListResult.self, from: Data(run.output.utf8))
+		let result = try liveResult(
+			["smart-lists", "create", name] + filters,
+			as: SmartListResult.self,
+			revalidating: requireObjects
+		)
 		let id = try #require(result.smartList.id)
 		try #require(result.change == "create" && !result.dryRun && result.smartList.name == name)
-		try #require(!outside.smartLists.contains { $0.id == id }, "the create gave a smart list that existed before")
+		try #require(
+			smartLists[id] == nil && !outside.smartLists.contains { $0.id == id },
+			"the create gave an old smart list"
+		)
 		try record(id)
 		let url = try #require(result.smartList.url)
-		let created = ShownSmartList(filter: result.smartList.filter, id: id, name: name, url: url)
-		smartLists[id] = created
-		try #require(try readSmartLists().contains(created), "the new smart list reads back differently")
+		smartLists[id] = ShownSmartList(filter: result.smartList.filter, id: id, name: name, url: url)
+		try requireObjects()
 		return id
 	}
 
 	func deleteSmartList(_ id: String) throws -> SmartListResult {
 		try #require(smartLists[id] != nil, "stopped: the smart list is not a smart list of this test")
-		return try change("delete smart list") {
-			let result = try liveResult(["smart-lists", "delete", id, "--yes"], as: SmartListResult.self)
+		let result = try mutate("delete smart list") {
+			let result = try liveResult(
+				["smart-lists", "delete", id, "--yes"],
+				as: SmartListResult.self,
+				revalidating: requireObjects
+			)
 			try #require(result.change == "delete" && !result.dryRun && result.smartList.id == id)
 			smartLists[id] = nil
 			try ledger.settleCreation(of: id)
 			return result
 		}
+		try requireOutsideUnchanged()
+		return result
 	}
 
-	private func change<Result>(_ kind: String, _ body: () throws -> Result) throws -> Result {
-		try requireOwned()
+	private func mutate<Result>(_ kind: String, _ body: () throws -> Result) throws -> Result {
+		try ledger.requireSettledChanges()
 		try ledger.intend(kind: kind)
 		let result = try body()
+		try requireObjects()
 		try ledger.settle(id: nil, "done")
 		return result
 	}
@@ -465,100 +446,153 @@ final class TestSpace {
 		}
 	}
 
+	func runWithoutChange(_ arguments: [String]) throws -> ToolRun {
+		guard WriteGate.isMutation(arguments) else { return try liveRun(arguments) }
+		try ledger.requireSettledChanges()
+		try ledger.intend(kind: "no change")
+		let run = try liveRun(arguments, revalidating: requireObjects)
+		try requireObjects()
+		try ledger.settle(id: nil, "nothing changed")
+		return run
+	}
+
+	func resultWithoutChange<Result: Decodable>(_ arguments: [String], as type: Result.Type = Result.self) throws -> Result {
+		let run = try runWithoutChange(arguments + ["--json"])
+		try #require(run.status == 0, "\(arguments): \(run.errorOutput)")
+		return try JSONDecoder().decode(Result.self, from: Data(run.output.utf8))
+	}
+
 	func createGroup(_ name: String) throws -> String {
-		try requireOwned()
+		try ledger.requireSettledChanges()
 		try ledger.intend(kind: "group")
-		let result = try liveResult(["groups", "create", name], as: GroupResult.self)
+		let result = try liveResult(["groups", "create", name], as: GroupResult.self, revalidating: requireObjects)
 		let id = try #require(result.group.id)
 		try #require(result.change == "create" && !result.dryRun && result.group.name == name && result.group.lists.isEmpty)
-		try #require(!outside.groups.contains { $0.id == id }, "the create gave a group that existed before")
+		try #require(groups[id] == nil && !outside.groups.contains { $0.id == id }, "the create gave an old group")
 		try record(id)
 		groups[id] = name
+		try requireObjects()
 		return id
 	}
 
 	func createList(_ name: String, in groupID: String? = nil) throws -> String {
-		try requireOwned()
+		try ledger.requireSettledChanges()
 		try ledger.intend(kind: "list")
 		let target = groupID.map { ["--group", $0] } ?? []
-		let result = try write(["lists", "create", name] + target)
+		let result = try write(["lists", "create", name] + target, revalidating: requireObjects)
 		let id = try #require(result.list.id)
 		try #require(result.change == "create" && !result.dryRun && result.list.name == name)
 		try #require(result.list.group?.id == groupID)
-		try #require(!outside.lists.contains { $0.hasPrefix(id) }, "the create gave a list that existed before")
+		try #require(lists[id] == nil && !outside.lists.contains { $0.hasPrefix(id) }, "the create gave an old list")
 		try record(id)
-		lists[id] = name
+		lists[id] = (name, groupID)
+		try requireObjects()
 		return id
 	}
 
 	func createSection(_ name: String, in listID: String) throws -> String {
 		try #require(lists[listID] != nil, "stopped: the list is not a list of this test")
-		try requireOwned()
+		try ledger.requireSettledChanges()
 		try ledger.intend(kind: "section")
-		let result = try liveResult(["sections", "create", name, "--list", listID], as: SectionResult.self)
+		let result = try liveResult(
+			["sections", "create", name, "--list", listID],
+			as: SectionResult.self,
+			revalidating: requireObjects
+		)
 		let id = try #require(result.section.id)
 		try #require(result.change == "create" && !result.dryRun && result.section.name == name)
 		try #require(result.section.list.id == listID)
-		try #require(!outside.sections.contains { $0.id == id }, "the create gave a section that existed before")
+		try #require(sections[id] == nil && !outside.sections.contains { $0.id == id }, "the create gave an old section")
 		try record(id)
 		sections[id] = (name, listID)
+		try requireObjects()
 		return id
 	}
 
 	func add(_ title: String, _ target: [String]) throws -> ShownReminder {
-		try requireOwned()
+		try ledger.requireSettledChanges()
+		let before = contents
 		try ledger.intend(kind: "reminder")
-		let run = try liveRun(["add", title, "--json"] + target)
-		if run.status != 0 {
-			try accountForFailedAdd(of: title)
-		}
-		try #require(run.status == 0, "\(run.errorOutput)")
-		let result = try JSONDecoder().decode(ReminderResult.self, from: Data(run.output.utf8))
+		let result = try reminderWrite(["add", title] + target, revalidating: requireObjects)
 		let reminder = try #require(result.reminder)
 		let id = try #require(reminder.id)
 		try #require(result.change == "create" && !result.dryRun && reminder.title == title)
-		try #require(lists[reminder.list.id] != nil && !reminders.contains(id))
-		try record(id, "created")
-		reminders.insert(id)
+		try #require(lists[reminder.list.id] != nil && before[id] == nil && !outside.holds(reminder: id))
+		try record(id)
+		let after = try members()
+		let parents = Set([reminder.parentID].compactMap(\.self))
+		try OwnedReminders.require(after, follows: before, changing: parents, adding: [id])
+		contents = after
+		try requireObjects()
+		try ledger.settle(id: id, "created")
 		return reminder
 	}
 
-	private func members() throws -> [ShownReminder] {
-		try lists.keys.sorted().flatMap { try shown($0) }
+	private func members() throws -> [String: ShownReminder] {
+		let all = try lists.keys.sorted().flatMap { try shown($0) }
+		return Dictionary(all.map { ($0.id ?? "", $0) }, uniquingKeysWith: { first, _ in first })
 	}
 
-	private func accountForFailedAdd(of title: String) throws {
-		let found = try members().filter { $0.title == title && !reminders.contains($0.id ?? "") }
-		if found.isEmpty {
-			try ledger.settle(id: nil, "nothing was created")
-		} else if found.count == 1, let id = found[0].id {
-			try record(id, "created by a failed add")
-			reminders.insert(id)
-		}
+	private func touched(
+		_ ids: Set<String>,
+		_ before: [String: ShownReminder],
+		_ after: [String: ShownReminder]
+	) -> Set<String> {
+		let family = OwnedReminders.family(of: ids, in: before).union(OwnedReminders.family(of: ids, in: after))
+		let parents = family.flatMap { [before[$0]?.parentID, after[$0]?.parentID].compactMap(\.self) }
+		return family.union(parents)
 	}
 
-	func change(_ reminderIDs: [String], _ arguments: [String]) throws -> ToolRun {
+	private func absorb(changing: Set<String>) throws {
+		let after = try members()
+		try OwnedReminders.require(after, follows: contents, changing: changing)
+		contents = after
+	}
+
+	func change(
+		_ reminderIDs: [String],
+		_ arguments: [String],
+		alsoRevalidating: (() throws -> Void)? = nil
+	) throws -> ToolRun {
 		try #require(reminderIDs.allSatisfy(reminders.contains), "stopped: a reminder is not a reminder of this test")
-		try requireOwned()
-		let targets = try members().filter { reminderIDs.contains($0.id ?? "") }
+		try ledger.requireSettledChanges()
+		let before = contents
+		let command = arguments + ["--json"]
 		let run = try TagWriteGuard.guarded(arguments, owned: smartLists, smartLists: readSmartLists) {
 			try ledger.intend(kind: arguments.first)
-			return try liveRun(arguments + ["--json"])
+			return try liveRun(command, revalidating: { [self] in
+				try requireObjects()
+				try alsoRevalidating?()
+			})
 		}
 		let after = try members()
-		let generated = after.filter { !reminders.contains($0.id ?? "") }
-		try #require(
-			generated.allSatisfy { new in new.completed && targets.contains { $0.title == new.title && $0.repeatRule != nil } },
-			"stopped: a test list has a reminder that this write cannot have made"
-		)
-		for id in generated.compactMap(\.id) {
-			try ledger.intend(kind: "generated reminder")
-			try record(id, "created")
-			reminders.insert(id)
+		if WriteGate.isMutation(command) && run.status == 0 {
+			let targets = Set(reminderIDs)
+			let reported = try? JSONDecoder().decode(ReminderResult.self, from: Data(run.output.utf8))
+			let copies = arguments.first == "complete"
+				? try OwnedReminders.completedCopies(
+					in: after,
+					since: before,
+					of: targets,
+					reported: Set(reported?.reminders?.compactMap(\.id) ?? [])
+				)
+				: []
+			try OwnedReminders.require(after, follows: before, changing: touched(targets, before, after), adding: copies)
+			for id in copies.sorted() {
+				try ledger.intend(kind: "generated reminder")
+				try record(id, "created")
+			}
+			if arguments.first == "tags" {
+				let rows = try readSmartLists().filter { TestList.isTestName($0.name) }
+				smartLists = try OwnedSmartLists.accept(rows, follows: smartLists, rewriting: Set(arguments.dropFirst()))
+			}
+		} else {
+			try #require(run.status == 0 || run.status == 1 || run.status == 2, "stopped: the write ended in an unknown state")
+			try OwnedReminders.require(after, follows: before)
 		}
-		completed = Set(after.filter(\.completed).compactMap(\.id))
-		try ledger.settle(id: nil, run.status == 0 ? "done" : "failed, then read back")
-		try requireOwned()
+		contents = after
+		try requireObjects()
+		try ledger.settle(id: nil, WriteGate.isMutation(command) && run.status == 0 ? "done" : "nothing changed")
 		return run
 	}
 
@@ -572,31 +606,36 @@ final class TestSpace {
 
 	func move(_ reminderID: String, _ target: [String]) throws -> ReminderResult {
 		try #require(reminders.contains(reminderID), "stopped: the reminder is not a reminder of this test")
-		return try change("move") {
-			let result = try reminderWrite(["move", reminderID] + target)
+		return try mutate("move") {
+			let before = contents
+			let result = try reminderWrite(["move", reminderID] + target, revalidating: requireObjects)
 			try #require(result.reminder?.id == reminderID && !result.dryRun)
+			try absorb(changing: touched([reminderID], before, try members()))
 			return result
 		}
 	}
 
 	func editList(_ id: String, _ arguments: [String], name: String? = nil) throws -> WriteResult {
-		try #require(lists[id] != nil, "stopped: the list is not a list of this test")
-		return try change("edit list") {
-			let run = try liveRun(["lists", "edit", id, "--json"] + arguments)
+		let list = try #require(lists[id], "stopped: the list is not a list of this test")
+		return try mutate("edit list") {
+			let run = try liveRun(["lists", "edit", id, "--json"] + arguments, revalidating: requireObjects)
 			try #require(run.status == 0, "\(run.errorOutput)")
 			let result = try JSONDecoder().decode(EditedList.self, from: Data(run.output.utf8))
 			try #require(result.list.id == id && !result.dryRun)
-			if let name {
-				lists[id] = name
-			}
+			lists[id] = (name ?? list.name, result.list.group?.id)
+			try absorb(changing: Set(contents.filter { $0.value.list.id == id }.keys))
 			return WriteResult(change: result.change, dryRun: result.dryRun, list: result.list, removedReminderCount: 0)
 		}
 	}
 
 	func renameGroup(_ id: String, to name: String) throws -> GroupResult {
 		try #require(groups[id] != nil, "stopped: the group is not a group of this test")
-		return try change("edit group") {
-			let result = try liveResult(["groups", "edit", id, "--name", name], as: GroupResult.self)
+		return try mutate("edit group") {
+			let result = try liveResult(
+				["groups", "edit", id, "--name", name],
+				as: GroupResult.self,
+				revalidating: requireObjects
+			)
 			try #require(result.group.id == id && result.group.name == name && !result.dryRun)
 			groups[id] = name
 			return result
@@ -605,62 +644,82 @@ final class TestSpace {
 
 	func renameSection(_ id: String, to name: String) throws -> SectionResult {
 		let section = try #require(sections[id], "stopped: the section is not a section of this test")
-		return try change("edit section") {
-			let result = try liveResult(["sections", "edit", id, "--name", name], as: SectionResult.self)
+		return try mutate("edit section") {
+			let result = try liveResult(
+				["sections", "edit", id, "--name", name],
+				as: SectionResult.self,
+				revalidating: requireObjects
+			)
 			try #require(result.section.id == id && result.section.name == name && !result.dryRun)
 			sections[id] = (name, section.listID)
+			try absorb(changing: Set(contents.filter { $0.value.section?.id == id }.keys))
 			return result
 		}
 	}
 
 	func deleteReminders(_ ids: [String]) throws {
 		try #require(ids.allSatisfy(reminders.contains), "stopped: a reminder is not a reminder of this test")
-		try change("delete reminders") {
+		try mutate("delete reminders") {
 			let preview = try reminderWrite(["delete", "--dry-run"] + ids)
+			let removing = Set(preview.reminders?.compactMap(\.id) ?? [])
 			try #require(
-				preview.reminders?.compactMap(\.id).allSatisfy(reminders.contains) == true,
+				!removing.isEmpty && removing.allSatisfy(reminders.contains),
 				"stopped: the delete would remove a reminder that this test does not know"
 			)
-			let result = try reminderWrite(["delete"] + ids)
-			try #require(result.reminders?.compactMap(\.id).allSatisfy(reminders.contains) == true)
-			reminders.subtract(result.reminders?.compactMap(\.id) ?? [])
-			completed.formIntersection(reminders)
+			let before = contents
+			let result = try reminderWrite(["delete"] + ids, revalidating: requireObjects)
+			try #require(Set(result.reminders?.compactMap(\.id) ?? []) == removing)
+			let after = try members()
+			let parents = Set(removing.compactMap { before[$0]?.parentID }).subtracting(removing)
+			try OwnedReminders.require(after, follows: before, changing: parents, removing: removing)
+			contents = after
 		}
-		try compareAfterDelete()
+		try requireOutsideUnchanged()
 	}
 
 	func deleteSection(_ id: String) throws -> SectionResult {
 		try #require(sections[id] != nil, "stopped: the section is not a section of this test")
-		let result = try change("delete section") {
-			let result = try liveResult(["sections", "delete", id, "--yes"], as: SectionResult.self)
+		let result = try mutate("delete section") {
+			let result = try liveResult(
+				["sections", "delete", id, "--yes"],
+				as: SectionResult.self,
+				revalidating: requireObjects
+			)
 			try #require(result.change == "delete" && !result.dryRun && result.section.id == id)
 			sections[id] = nil
+			try absorb(changing: Set(contents.filter { $0.value.section?.id == id }.keys))
 			try ledger.settleCreation(of: id)
 			return result
 		}
-		try compareAfterDelete()
+		try requireOutsideUnchanged()
 		return result
 	}
 
 	func deleteGroup(_ id: String) throws -> GroupResult {
 		try #require(groups[id] != nil, "stopped: the group is not a group of this test")
-		let result = try change("delete group") {
-			let result = try liveResult(["groups", "delete", id, "--yes"], as: GroupResult.self)
+		let result = try mutate("delete group") {
+			let result = try liveResult(
+				["groups", "delete", id, "--yes"],
+				as: GroupResult.self,
+				revalidating: requireObjects
+			)
 			try #require(result.change == "delete" && !result.dryRun && result.group.id == id)
 			groups[id] = nil
+			for (listID, list) in lists where list.groupID == id {
+				lists[listID] = (list.name, nil)
+			}
 			try ledger.settleCreation(of: id)
 			return result
 		}
-		try compareAfterDelete()
+		try requireOutsideUnchanged()
 		return result
 	}
 
 	private func deleteList(_ id: String) throws {
-		try requireOwned()
-		let preview = try write(["lists", "delete", id, "--dry-run"])
-		try #require(preview.list.id == id && preview.removedReminderCount == 0, "stopped: unknown contents")
-		try change("delete list") {
-			let result = try write(["lists", "delete", id, "--yes"])
+		try mutate("delete list") {
+			let preview = try write(["lists", "delete", id, "--dry-run"])
+			try #require(preview.list.id == id && preview.removedReminderCount == 0, "stopped: unknown contents")
+			let result = try write(["lists", "delete", id, "--yes"], revalidating: requireObjects)
 			try #require(result.change == "delete" && !result.dryRun && result.list.id == id)
 			lists[id] = nil
 			for (sectionID, section) in sections where section.listID == id {
@@ -669,7 +728,7 @@ final class TestSpace {
 			}
 			try ledger.settleCreation(of: id)
 		}
-		try compareAfterDelete()
+		try requireOutsideUnchanged()
 	}
 
 	func dismantle() throws {
@@ -680,19 +739,18 @@ final class TestSpace {
 		for id in smartLists.keys.sorted() {
 			_ = try deleteSmartList(id)
 		}
-		let tagged = try members().compactMap { reminder in reminder.id.map { (id: $0, tags: reminder.tags) } }
+		let tagged = contents.sorted { $0.key < $1.key }.map { (id: $0.key, tags: $0.value.tags) }
 		for cleanup in TagWriteGuard.cleanupWrites(of: tagged) {
 			_ = try changed([cleanup.id], cleanup.arguments)
 		}
-		if !reminders.isEmpty {
-			let tops = try lists.keys.sorted().flatMap { try shown($0) }.filter { $0.parentID == nil }.compactMap(\.id)
-			try deleteReminders(tops)
+		if !contents.isEmpty {
+			try deleteReminders(contents.values.filter { $0.parentID == nil }.compactMap(\.id).sorted())
 		}
 		for id in sections.keys.sorted() {
 			_ = try deleteSection(id)
 		}
-		for row in try readLists() where lists[row.id] != nil && row.group != nil {
-			_ = try editList(row.id, ["--no-group"])
+		for id in lists.keys.sorted() where lists[id]?.groupID != nil {
+			_ = try editList(id, ["--no-group"])
 		}
 		for id in groups.keys.sorted() {
 			_ = try deleteGroup(id)
@@ -702,6 +760,11 @@ final class TestSpace {
 		}
 		try requireOwned()
 		try requireOutsideUnchanged()
+		isDismantled = true
+	}
+
+	func stopUnlessDismantled() throws {
+		try WriteGate.live.finish(done: isDismantled, ledger)
 	}
 }
 
@@ -711,10 +774,10 @@ private struct EditedList: Decodable {
 	let list: WriteResult.List
 }
 
-func remove(_ space: TestSpace) {
+func stopUnfinished(_ space: TestSpace) {
 	do {
-		try space.dismantle()
+		try space.stopUnlessDismantled()
 	} catch {
-		Issue.record(error, "the cleanup of the test objects stopped")
+		Issue.record(error, "the record of the stopped test failed")
 	}
 }

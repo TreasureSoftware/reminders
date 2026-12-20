@@ -7,8 +7,8 @@ private let groupName = "reminders test group"
 private let sectionName = "reminders test section"
 private let templateName = "reminders test template"
 
-private func refusal(_ arguments: [String], exit: Int32 = 1, code: String) throws {
-	let run = try liveRun(arguments + ["--json"])
+private func refusal(_ arguments: [String], in space: TestSpace, exit: Int32 = 1, code: String) throws {
+	let run = try space.runWithoutChange(arguments + ["--json"])
 	#expect(run.status == exit)
 	#expect(run.output.isEmpty)
 	#expect(try errorObject(of: run)["error"] == code)
@@ -25,7 +25,7 @@ private func ids(of list: ShownList) -> Set<String> {
 extension LiveListsTests {
 	@Test func aTemplateKeepsSectionsRemindersAndSubtasksAndItsDeleteKeepsTheListAndTheCopy() throws {
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let source = try space.createList(sourceName)
 		let section = try space.createSection(sectionName, in: source)
 		let parent = try added(space, "parent", ["--list", source, "--section", section, "--priority", "high"])
@@ -43,7 +43,10 @@ extension LiveListsTests {
 		#expect(try readTemplates().allSatisfy { $0.name != templateName })
 
 		let template = try space.createTemplate(templateName, from: source)
-		let again = try liveResult(["templates", "create", templateName, "--from", source], as: TemplateResult.self)
+		let again = try space.resultWithoutChange(
+			["templates", "create", templateName, "--from", source],
+			as: TemplateResult.self
+		)
 		#expect(again.change == "none" && again.template.id == template)
 		#expect(try readTemplates().filter { $0.name == templateName }.map(\.id) == [template])
 		#expect(try shownList(source) == snapshot)
@@ -57,7 +60,7 @@ extension LiveListsTests {
 		}
 		#expect(try readLists().allSatisfy { $0.name != copyName })
 
-		let copy = try space.createList(copyName, from: template, of: snapshot)
+		let copy = try space.createList(copyName, from: template)
 		let made = try shownList(copy)
 		#expect(TemplateShape(made) == TemplateShape(snapshot))
 		#expect(made.reminders.count == 3)
@@ -69,7 +72,7 @@ extension LiveListsTests {
 		#expect(try shownList(source) == edited)
 		let changedCopy = try shownList(copy)
 
-		try refusal(["templates", "delete", template], exit: 2, code: "confirmation-required")
+		try refusal(["templates", "delete", template], in: space, exit: 2, code: "confirmation-required")
 		let preview = try liveResult(["templates", "delete", templateName, "--dry-run"], as: TemplateResult.self)
 		#expect(preview.change == "delete" && preview.dryRun && preview.template.id == template)
 		#expect(try readTemplates().contains(ShownTemplate(id: template, name: templateName)))
@@ -78,8 +81,8 @@ extension LiveListsTests {
 		#expect(try readTemplates().allSatisfy { $0.id != template })
 		#expect(try shownList(source) == edited)
 		#expect(try shownList(copy) == changedCopy)
-		try refusal(["templates", "delete", template, "--yes"], code: "not-found")
-		try refusal(["lists", "create", "reminders test missing", "--template", template], code: "not-found")
+		try refusal(["templates", "delete", template, "--yes"], in: space, code: "not-found")
+		try refusal(["lists", "create", "reminders test missing", "--template", template], in: space, code: "not-found")
 		#expect(try readLists().allSatisfy { $0.name != "reminders test missing" })
 
 		try space.dismantle()
@@ -87,7 +90,7 @@ extension LiveListsTests {
 
 	@Test func aListFromATemplateGoesIntoTheNamedGroup() throws {
 		let space = try TestSpace()
-		defer { remove(space) }
+		defer { stopUnfinished(space) }
 		let source = try space.createList(sourceName)
 		let section = try space.createSection(sectionName, in: source)
 		_ = try added(space, "member", ["--list", source, "--section", section])
@@ -95,10 +98,10 @@ extension LiveListsTests {
 		let group = try space.createGroup(groupName)
 		let template = try space.createTemplate(templateName, from: source)
 
-		let copy = try space.createList(copyName, from: template, of: snapshot, in: group)
+		let copy = try space.createList(copyName, from: template, in: group)
 		#expect(TemplateShape(try shownList(copy)) == TemplateShape(snapshot))
 		#expect(try readLists().first { $0.id == copy }?.group?.id == group)
-		let again = try liveResult(["lists", "create", copyName, "--template", template], as: WriteResult.self)
+		let again = try space.resultWithoutChange(["lists", "create", copyName, "--template", template], as: WriteResult.self)
 		#expect(again.change == "none" && again.list.id == copy)
 
 		try space.dismantle()

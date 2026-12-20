@@ -42,7 +42,7 @@ struct RedactedFailuresTests {
 		var escaped = false
 		do {
 			try await collector.provideScope(for: test, testCase: testCase) {
-				try await RedactedFailures().provideScope(for: test, testCase: testCase) {
+				try await RedactedFailures(gate: WriteGate()).provideScope(for: test, testCase: testCase) {
 					try failure.raise()
 				}
 			}
@@ -55,5 +55,24 @@ struct RedactedFailuresTests {
 		#expect(seen.count == 1)
 		#expect(seen.allSatisfy { $0.contains("details withheld") })
 		#expect(seen.allSatisfy { !$0.contains(sentinel) })
+	}
+
+	@Test(arguments: [true, false])
+	func aFailedCheckStopsTheLaterWritesAtOnce(fails: Bool) async throws {
+		let gate = WriteGate()
+		let stoppedInTheBody = OSAllocatedUnfairLock(initialState: false)
+		let silence: IssueHandlingTrait = .compactMapIssues { _ in nil }
+		let test = try #require(Test.current)
+		let testCase = Test.Case.current
+
+		try await silence.provideScope(for: test, testCase: testCase) {
+			try await RedactedFailures(gate: gate).provideScope(for: test, testCase: testCase) {
+				#expect(!fails)
+				stoppedInTheBody.withLock { $0 = gate.isStopped }
+			}
+		}
+
+		#expect(stoppedInTheBody.withLock { $0 } == fails)
+		#expect(gate.isStopped == fails)
 	}
 }

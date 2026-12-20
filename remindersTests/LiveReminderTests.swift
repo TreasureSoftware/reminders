@@ -11,8 +11,13 @@ private func contents(of listIDs: [String]) throws -> [String] {
 	}
 }
 
-private func requireFailure(_ arguments: [String], exit: Int32 = 1, code: String) throws -> [String: String] {
-	let run = try liveRun(arguments + ["--json"])
+private func requireFailure(
+	_ arguments: [String],
+	in list: TestList,
+	exit: Int32 = 1,
+	code: String
+) throws -> [String: String] {
+	let run = try list.runWithoutChange(arguments + ["--json"])
 	#expect(run.status == exit, "\(arguments)")
 	#expect(run.output.isEmpty, "\(arguments)")
 	let failure = try errorObject(of: run)
@@ -62,7 +67,7 @@ extension LiveListsTests {
 
 	@Test func remindersAndSubtasksAreAddedShownAndDeletedWithNoOtherChange() throws {
 		let list = try TestList.create()
-		defer { remove(list) }
+		defer { stopUnfinished(list) }
 		let others = try readLists().map(\.id).filter { $0 != list.id }
 		let otherContents = try contents(of: others)
 
@@ -92,19 +97,19 @@ extension LiveListsTests {
 				== "open\t\(parent.title)\t\(TestList.name)\t-\t-\t\(parentID)\t\(parent.url ?? "")"
 		)
 
-		_ = try requireFailure(["add", "reminders test nested", "--parent", childID], code: "usage")
-		_ = try requireFailure(["add", "reminders test lost", "--parent", absent], code: "not-found")
-		_ = try requireFailure(["add", "reminders test lost", "--list", absent], code: "not-found")
+		_ = try requireFailure(["add", "reminders test nested", "--parent", childID], in: list, code: "usage")
+		_ = try requireFailure(["add", "reminders test lost", "--parent", absent], in: list, code: "not-found")
+		_ = try requireFailure(["add", "reminders test lost", "--list", absent], in: list, code: "not-found")
 		let planned = try reminderWrite(["add", "reminders test planned", "--parent", parentID, "--dry-run"])
 		#expect(planned.dryRun && planned.reminder?.id == nil && planned.reminder?.parentID == parentID)
 		let plannedDelete = try reminderWrite(["delete", parentID, "--dry-run"])
 		#expect(plannedDelete.dryRun && plannedDelete.removedReminderCount == 3)
 		#expect(plannedDelete.reminders?.map(\.id) == [parentID, childID, secondID])
-		_ = try requireFailure(["delete", childID, absent], code: "not-found")
-		_ = try requireFailure(["delete", childID, "2"], code: "usage")
+		_ = try requireFailure(["delete", childID, absent], in: list, code: "not-found")
+		_ = try requireFailure(["delete", childID, "2"], in: list, code: "usage")
 		#expect(try list.requireOwnedContents() == members)
 
-		let single = try reminderWrite(["delete", childURL])
+		let single = try list.delete([childURL])
 		#expect(!single.dryRun && single.removedReminderCount == 1)
 		#expect(single.reminders?.map(\.id) == [childID])
 		let afterSingle = try list.requireOwnedContents()
@@ -112,9 +117,9 @@ extension LiveListsTests {
 		#expect(afterSingle.map(\.title) == [parent.title, second.title, sibling.title])
 		#expect(afterSingle[0].subtaskIDs == [secondID])
 		#expect(afterSingle[2] == members[3])
-		_ = try requireFailure(["delete", childID], code: "not-found")
+		_ = try requireFailure(["delete", childID], in: list, code: "not-found")
 
-		let batch = try reminderWrite(["delete", parentID, siblingID, parentID])
+		let batch = try list.delete([parentID, siblingID, parentID])
 		#expect(batch.removedReminderCount == 3)
 		#expect(batch.reminders?.map(\.id) == [parentID, secondID, siblingID])
 		#expect(try list.requireOwnedContents().isEmpty)
@@ -126,17 +131,17 @@ extension LiveListsTests {
 		try #require(cascade.count == 3)
 		let preview = try write(["lists", "delete", list.id, "--dry-run"])
 		#expect(preview.removedReminderCount == 3)
-		let refusal = try requireFailure(["lists", "delete", list.id], exit: 2, code: "confirmation-required")
+		let refusal = try requireFailure(["lists", "delete", list.id], in: list, exit: 2, code: "confirmation-required")
 		#expect(refusal["message"] == "lists delete removes the list '\(TestList.name)' and its 3 reminders. Nothing was deleted.")
 		#expect(try list.requireOwnedContents() == cascade)
-		let removed = try write(["lists", "delete", list.id, "--yes"])
+		let removed = try list.deleteList()
 		#expect(removed.change == "delete" && removed.removedReminderCount == 3)
 		for member in cascade {
-			_ = try requireFailure(["show", member.id ?? absent], code: "not-found")
+			_ = try requireFailure(["show", member.id ?? absent], in: list, code: "not-found")
 		}
 
 		let unchanged = try contents(of: others) == otherContents
-		#expect(unchanged, "the reminders of the other lists changed")
+		try #require(unchanged, "the reminders of the other lists changed")
 		try list.delete()
 	}
 }
