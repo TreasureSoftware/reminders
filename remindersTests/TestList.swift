@@ -1,0 +1,184 @@
+import Foundation
+import Testing
+
+struct ListRow: Decodable {
+	struct Group: Decodable {
+		let id: String
+		let name: String
+	}
+
+	let id: String
+	let name: String
+	let url: String
+	let group: Group?
+	let incompleteCount: Int
+}
+
+struct WriteResult: Decodable {
+	struct List: Decodable {
+		let id: String?
+		let name: String
+		let url: String?
+	}
+
+	let change: String
+	let dryRun: Bool
+	let list: List
+	let removedReminderCount: Int
+}
+
+func liveRun(_ arguments: [String]) throws -> ToolRun {
+	try BuiltTool.run(arguments, timeLimit: 90)
+}
+
+func readLists() throws -> [ListRow] {
+	let run = try liveRun(["lists", "--json"])
+	try #require(run.status == 0, "\(run.errorOutput)")
+	return try JSONDecoder().decode([ListRow].self, from: Data(run.output.utf8))
+}
+
+func write(_ arguments: [String]) throws -> WriteResult {
+	let run = try liveRun(arguments + ["--json"])
+	try #require(run.status == 0, "\(run.errorOutput)")
+	return try JSONDecoder().decode(WriteResult.self, from: Data(run.output.utf8))
+}
+
+private final class Ledger {
+	struct Entry: Codable {
+		let intent: Date
+		var id: String?
+		var outcome: String?
+	}
+
+	static let folder = URL.applicationSupportDirectory.appending(path: "io.decoding.reminders-tests")
+	private static let file = folder.appending(path: "ledger.json")
+
+	private let lock: Int32
+	private(set) var entries: [Entry]
+
+	init() throws {
+		try FileManager.default.createDirectory(
+			at: Self.folder,
+			withIntermediateDirectories: true,
+			attributes: [.posixPermissions: 0o700]
+		)
+		lock = open(Self.folder.appending(path: "lock").path, O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK, 0o600)
+		try #require(lock >= 0, "another test run holds the ledger")
+		entries = FileManager.default.fileExists(atPath: Self.file.path)
+			? try JSONDecoder().decode([Entry].self, from: Data(contentsOf: Self.file))
+			: []
+	}
+
+	deinit {
+		close(lock)
+	}
+
+	func requireNoOpenEntry() throws {
+		try #require(
+			entries.allSatisfy { $0.outcome != nil },
+			"an earlier write is not settled: make no write before a person compares Reminders with \(Self.file.path)"
+		)
+	}
+
+	func intend() throws {
+		entries.append(Entry(intent: Date()))
+		try save()
+	}
+
+	func record(id: String) throws {
+		entries[entries.count - 1].id = id
+		try save()
+	}
+
+	func settle(id: String?, _ outcome: String) throws {
+		guard let index = entries.lastIndex(where: { $0.id == id && $0.outcome == nil }) else { return }
+		entries[index].outcome = outcome
+		try save()
+	}
+
+	private func save() throws {
+		try JSONEncoder().encode(entries).write(to: Self.file, options: .atomic)
+		try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.file.path)
+	}
+}
+
+struct TestList {
+	static let name = "reminders test"
+
+	let id: String
+	private let ledger: AnyObject
+	private let otherLists: Set<String>
+
+	var url: String { "x-apple-reminderkit://REMCDList/\(id)/contents" }
+
+	static func create() throws -> TestList {
+		let (ledger, others) = try prepare()
+		try ledger.intend()
+		do {
+			let created = try write(["lists", "create", name])
+			let id = try #require(created.list.id)
+			try #require(created.change == "create" && !created.dryRun && created.list.name == name)
+			try #require(!others.contains { $0.hasPrefix(id) }, "the create gave a list that existed before")
+			try ledger.record(id: id)
+			return TestList(id: id, ledger: ledger, otherLists: others)
+		} catch {
+			if try readLists().allSatisfy({ !isTestName($0.name) }) {
+				try ledger.settle(id: nil, "nothing was created")
+			}
+			throw error
+		}
+	}
+
+	static func planCreate() throws -> WriteResult {
+		let (ledger, others) = try prepare()
+		try ledger.intend()
+		let planned = Result { try write(["lists", "create", name, "--dry-run"]) }
+		let rows = try readLists()
+		try #require(rows.allSatisfy { !isTestName($0.name) }, "the dry run made a list")
+		let unchanged = identities(rows) == others
+		#expect(unchanged, "the lists changed during a dry run")
+		try ledger.settle(id: nil, "nothing was created")
+		return try planned.get()
+	}
+
+	func requireOwnedAndEmpty() throws {
+		let named = try readLists().filter { Self.isTestName($0.name) }
+		try #require(named.map(\.id) == [id], "stopped: the lists with the test name changed")
+		try #require(named[0].group == nil && named[0].incompleteCount == 0, "stopped: the test list changed")
+		let preview = try write(["lists", "delete", id, "--dry-run"])
+		try #require(preview.change == "delete" && preview.dryRun && preview.list.id == id)
+		try #require(preview.list.name == Self.name && preview.removedReminderCount == 0, "stopped: unknown contents")
+	}
+
+	func delete() throws {
+		if try readLists().contains(where: { $0.id == id || Self.isTestName($0.name) }) {
+			try requireOwnedAndEmpty()
+			let deleted = try write(["lists", "delete", id, "--yes"])
+			try #require(deleted.change == "delete" && !deleted.dryRun && deleted.list.id == id)
+		}
+		let rows = try readLists()
+		try #require(rows.allSatisfy { $0.id != id && !Self.isTestName($0.name) }, "the test list is still there")
+		let unchanged = Self.identities(rows) == otherLists
+		#expect(unchanged, "the lists that existed before the test changed")
+		try (ledger as! Ledger).settle(id: id, "deleted")
+	}
+
+	private static func prepare() throws -> (Ledger, Set<String>) {
+		let ledger = try Ledger()
+		try ledger.requireNoOpenEntry()
+		let rows = try readLists()
+		try #require(
+			rows.allSatisfy { !isTestName($0.name) && !isTestName($0.group?.name ?? "") },
+			"Reminders already has a list or a group with the test name: it is not touched"
+		)
+		return (ledger, identities(rows))
+	}
+
+	private static func isTestName(_ other: String) -> Bool {
+		other.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) == .orderedSame
+	}
+
+	private static func identities(_ rows: [ListRow]) -> Set<String> {
+		Set(rows.map { "\($0.id) \($0.group?.id ?? "-") \($0.name)" })
+	}
+}

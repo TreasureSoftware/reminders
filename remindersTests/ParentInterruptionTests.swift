@@ -2,12 +2,12 @@ import Darwin
 import Foundation
 import Testing
 
-private struct StuckTool {
+struct StuckTool {
 	let parent: pid_t
 	let child: pid_t
 	private let pipeEnds: [Int32]
 
-	init() throws {
+	init(_ toolArguments: [String] = []) throws {
 		var ends: [Int32] = [0, 0]
 		try #require(pipe(&ends) == 0)
 		pipeEnds = ends
@@ -31,7 +31,7 @@ private struct StuckTool {
 		posix_spawnattr_setsigmask(&attributes, &mask)
 		posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
 
-		let arguments = [strdup(BuiltTool.url.path), nil]
+		let arguments = ([BuiltTool.url.path] + toolArguments).map { strdup($0) } + [nil]
 		defer { arguments.forEach { free($0) } }
 		var spawned: pid_t = 0
 		try #require(posix_spawn(&spawned, BuiltTool.url.path, &actions, &attributes, arguments, environ) == 0)
