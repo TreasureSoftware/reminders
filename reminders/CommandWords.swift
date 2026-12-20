@@ -27,7 +27,8 @@ struct CommandWords {
 			let parts = argument.split(separator: "=", maxSplits: 1).map(String.init)
 			let name = parts[0]
 			var value = parts.count > 1 ? parts[1] : nil
-			if value == nil, Self.optionsWithValue.contains(name), remaining.first?.hasPrefix("-") == false {
+			let takesDash = ["--location", "--notes", "--title"].contains(name)
+			if value == nil, Self.optionsWithValue.contains(name), takesDash || remaining.first?.hasPrefix("-") == false {
 				value = remaining.popFirst()
 			}
 			if words.isEmpty {

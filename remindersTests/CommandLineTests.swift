@@ -184,7 +184,7 @@ struct CommandLineTests {
 		#expect(run.errorOutput.contains("reminders show LIST"), "\(run.errorOutput)")
 	}
 
-	@Test(arguments: [["complete", "12345678"], ["edit", "1A2B3C4D", "--repeat-every", "2"]])
+	@Test(arguments: [["complete", "12345678", "--nope"], ["edit", "1A2B3C4D", "--repeat-every", "2", "--nope"]])
 	func doesNotTakeAnIDOrAnOptionValueForANumberInAList(arguments: [String]) throws {
 		let run = try refused(arguments)
 

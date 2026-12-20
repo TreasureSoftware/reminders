@@ -192,8 +192,10 @@ struct ContainerOutputTests {
 	}
 
 	private var reminderJSON: String {
-		"{\"completed\":false,\"id\":\"\(second.id)\",\"list\":{\"id\":\"\(home.id)\",\"name\":\"Home\",\"url\":\"\(home.url)\"},"
-			+ "\"parentID\":null,\"section\":\(sectionJSON),\"subtaskIDs\":[],\"title\":\"title 3\",\"url\":\"\(second.url)\"}"
+		"{\"completed\":false,\"due\":null,\"flagged\":false,\"id\":\"\(second.id)\",\"link\":null,"
+			+ "\"list\":{\"id\":\"\(home.id)\",\"name\":\"Home\",\"url\":\"\(home.url)\"},\"location\":null,\"notes\":null,"
+			+ "\"parentID\":null,\"priority\":\"none\",\"repeat\":null,\"section\":\(sectionJSON),\"subtaskIDs\":[],"
+			+ "\"title\":\"title 3\",\"url\":\"\(second.url)\"}"
 	}
 
 	@Test func writesAListWithItsSectionsAndReminders() throws {

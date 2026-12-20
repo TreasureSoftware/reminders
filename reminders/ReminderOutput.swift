@@ -1,41 +1,50 @@
 import Foundation
 
 enum ReminderChange {
-	case planned(title: String, list: ReminderList, parent: Reminder?, section: ReminderSection? = nil)
+	case planned(title: String, list: ReminderList, parent: Reminder?, section: ReminderSection? = nil, edit: ReminderEdit = ReminderEdit())
 	case created(Reminder)
 	case deleted([Reminder], dryRun: Bool)
 	case moved(Reminder, to: ReminderPlacement?, dryRun: Bool)
+	case edited(Reminder, changed: Bool, dryRun: Bool)
+	case completion(Bool, of: [Reminder], changed: Set<UUID>, dryRun: Bool)
 }
 
 struct ReminderOutput {
 	private struct Row: Encodable {
-		let title: String
+		let values: Reminder
 		let list: ReminderList
 		let parentID: UUID?
 		let section: ReminderSection?
-		let isCompleted: Bool
 		let reminder: Reminder?
 		let subtaskIDs: [String]
 
 		private enum Key: String, CodingKey {
-			case completed, id, list, parentID, section, subtaskIDs, title, url
+			case completed, due, flagged, id, link, list, location, notes, parentID, priority, section, subtaskIDs, title, url
+			case repeatRule = "repeat"
 		}
 
 		func encode(to encoder: any Encoder) throws {
 			var row = encoder.container(keyedBy: Key.self)
-			try row.encode(isCompleted, forKey: .completed)
+			try row.encode(values.isCompleted, forKey: .completed)
+			try row.encode(values.due?.text, forKey: .due)
+			try row.encode(values.isFlagged, forKey: .flagged)
 			try row.encode(reminder?.id, forKey: .id)
+			try row.encode(values.link, forKey: .link)
 			try row.encode(["id": list.id.uuidString, "name": list.name, "url": list.url], forKey: .list)
+			try row.encode(values.location, forKey: .location)
+			try row.encode(values.notes, forKey: .notes)
 			try row.encode(parentID, forKey: .parentID)
+			try row.encode(values.priority, forKey: .priority)
+			try row.encode(values.repeatRule, forKey: .repeatRule)
 			try row.encode(section.map(SectionReference.init), forKey: .section)
 			try row.encode(subtaskIDs, forKey: .subtaskIDs)
-			try row.encode(title, forKey: .title)
+			try row.encode(values.title, forKey: .title)
 			try row.encode(reminder?.url, forKey: .url)
 		}
 
 		var fields: [String] {
 			[
-				isCompleted ? "done" : "open", title, list.name, section?.name ?? "-", parentID?.uuidString ?? "-",
+				values.isCompleted ? "done" : "open", values.title, list.name, section?.name ?? "-", parentID?.uuidString ?? "-",
 				reminder?.id.uuidString ?? "-", reminder?.url ?? "-",
 			]
 		}
@@ -58,10 +67,17 @@ struct ReminderOutput {
 		let sections: [SectionReference]
 	}
 
-	private struct MoveRow: Encodable {
+	private struct ChangedRow: Encodable {
 		let change: String
 		let dryRun: Bool
 		let reminder: Row
+	}
+
+	private struct CompletionRow: Encodable {
+		let change: String
+		let changedReminderCount: Int
+		let dryRun: Bool
+		let reminders: [Row]
 	}
 
 	private struct CreateRow: Encodable {
@@ -118,8 +134,8 @@ struct ReminderOutput {
 
 	func text(_ change: ReminderChange) throws -> String {
 		switch change {
-		case .planned(let title, let list, let parent, let section):
-			line(["would create"] + planned(title, list, parent, section).fields)
+		case .planned(let title, let list, let parent, let section, let edit):
+			line(["would create"] + (try planned(title, list, parent, section, edit)).fields)
 		case .created(let reminder):
 			line(["created"] + (try row(reminder)).fields)
 		case .deleted(let deleted, let dryRun):
@@ -128,20 +144,68 @@ struct ReminderOutput {
 				.joined(separator: "\n")
 		case .moved(let reminder, let target, let dryRun):
 			line([target == nil ? "unchanged" : dryRun ? "would move" : "moved"] + (try row(reminder, to: target, dryRun)).fields)
+		case .edited(let reminder, let changed, let dryRun):
+			line([changed ? dryRun ? "would edit" : "edited" : "unchanged"] + (try row(reminder)).fields)
+		case .completion(let completed, let targets, let changed, let dryRun):
+			try targets
+				.map { target in
+					let verb = completed ? "complete" : "uncomplete"
+					let word = changed.contains(target.id) ? dryRun ? "would \(verb)" : "\(verb)d" : "unchanged"
+					return line([word] + (try row(target)).fields)
+				}
+				.joined(separator: "\n")
 		}
+	}
+
+	func detail(_ reminder: Reminder) throws -> String {
+		let row = try row(reminder)
+		let rule = reminder.repeatRule.map { rule in
+			rule.frequency.rawValue + (rule.interval == 1 ? "" : ", every \(rule.interval)") + (rule.isCustom ? ", custom" : "")
+		}
+		let location = reminder.location.map { "\($0.proximity.rawValue) \($0.latitude),\($0.longitude)" }
+		return [
+			("id", reminder.id.uuidString),
+			("url", reminder.url),
+			("title", reminder.title),
+			("status", reminder.isCompleted ? "done" : "open"),
+			("list", row.list.name),
+			("section", row.section?.name ?? "-"),
+			("parent", reminder.parentID?.uuidString ?? "-"),
+			("subtasks", row.subtaskIDs.isEmpty ? "-" : row.subtaskIDs.joined(separator: ", ")),
+			("notes", reminder.notes ?? "-"),
+			("link", reminder.link ?? "-"),
+			("priority", reminder.priority.rawValue),
+			("flagged", reminder.isFlagged ? "yes" : "no"),
+			("due", reminder.due?.text ?? "-"),
+			("repeat", rule ?? "-"),
+			("location", location ?? "-"),
+		]
+		.map { line([$0.0, $0.1]) }
+		.joined(separator: "\n")
 	}
 
 	func json(_ change: ReminderChange) throws -> String {
 		switch change {
-		case .planned(let title, let list, let parent, let section):
-			try encoded(CreateRow(dryRun: true, reminder: planned(title, list, parent, section)))
+		case .planned(let title, let list, let parent, let section, let edit):
+			try encoded(CreateRow(dryRun: true, reminder: try planned(title, list, parent, section, edit)))
 		case .created(let reminder):
 			try encoded(CreateRow(dryRun: false, reminder: try row(reminder)))
 		case .deleted(let deleted, let dryRun):
 			try encoded(DeleteRow(dryRun: dryRun, removedReminderCount: deleted.count, reminders: try deleted.map(row)))
 		case .moved(let reminder, let target, let dryRun):
 			try encoded(
-				MoveRow(change: target == nil ? "none" : "move", dryRun: dryRun, reminder: try row(reminder, to: target, dryRun))
+				ChangedRow(change: target == nil ? "none" : "move", dryRun: dryRun, reminder: try row(reminder, to: target, dryRun))
+			)
+		case .edited(let reminder, let changed, let dryRun):
+			try encoded(ChangedRow(change: changed ? "edit" : "none", dryRun: dryRun, reminder: try row(reminder)))
+		case .completion(let completed, let targets, let changed, let dryRun):
+			try encoded(
+				CompletionRow(
+					change: changed.isEmpty ? "none" : completed ? "complete" : "uncomplete",
+					changedReminderCount: changed.count,
+					dryRun: dryRun,
+					reminders: try targets.map(row)
+				)
 			)
 		}
 	}
@@ -150,11 +214,10 @@ struct ReminderOutput {
 		let current = try row(reminder)
 		guard dryRun, let target else { return current }
 		return Row(
-			title: current.title,
+			values: current.values,
 			list: target.list,
 			parentID: target.parent?.id,
 			section: target.section ?? target.parent.flatMap { section(of: $0.id) },
-			isCompleted: current.isCompleted,
 			reminder: reminder,
 			subtaskIDs: current.subtaskIDs
 		)
@@ -169,23 +232,27 @@ struct ReminderOutput {
 			throw ReminderStoreError(detail: "a reminder is in a list that the result does not have")
 		}
 		return Row(
-			title: reminder.title,
+			values: reminder,
 			list: list,
 			parentID: reminder.parentID,
 			section: section(of: reminder.id),
-			isCompleted: reminder.isCompleted,
 			reminder: reminder,
 			subtaskIDs: Reminder.outline(of: reminders.filter { $0.parentID == reminder.id }).map(\.id.uuidString)
 		)
 	}
 
-	private func planned(_ title: String, _ list: ReminderList, _ parent: Reminder?, _ section: ReminderSection?) -> Row {
+	private func planned(
+		_ title: String,
+		_ list: ReminderList,
+		_ parent: Reminder?,
+		_ section: ReminderSection?,
+		_ edit: ReminderEdit
+	) throws -> Row {
 		Row(
-			title: title,
+			values: try Reminder.draft(titled: title, in: list.id, under: parent?.id).applying(edit),
 			list: list,
 			parentID: parent?.id,
 			section: section ?? parent.flatMap { self.section(of: $0.id) },
-			isCompleted: false,
 			reminder: nil,
 			subtaskIDs: []
 		)

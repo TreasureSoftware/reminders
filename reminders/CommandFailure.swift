@@ -83,6 +83,16 @@ struct CommandFailure: Error {
 			exitCode = 1
 			message = "A subtask cannot have subtasks, and this reminder has subtasks."
 			hint = "Move its subtasks first. 'reminders show \(reminder.id.uuidString)' prints the reminder."
+		case ReminderEditError.repeatNeedsDueDate:
+			code = "usage"
+			exitCode = 1
+			message = "A repeat rule needs a due date."
+			hint = "Set the due date in the same command: --due YYYY-MM-DD"
+		case ReminderEditError.dueDateNeededByRepeat:
+			code = "usage"
+			exitCode = 1
+			message = "The reminder repeats, and a repeat rule needs a due date."
+			hint = "Remove the repeat rule also: --no-due --no-repeat"
 		case ContainerReferenceError.groupNotFound(let reference):
 			code = "not-found"
 			exitCode = 1

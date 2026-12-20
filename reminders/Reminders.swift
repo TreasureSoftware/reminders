@@ -13,6 +13,9 @@ struct Reminders: ParsableCommand {
 			  reminders lists delete Groceries --dry-run
 			  reminders show Groceries --completed
 			  reminders add "Buy milk" --list Groceries
+			  reminders add "Pay rent" --due 2026-12-24 --repeat monthly
+			  reminders edit 1A2B3C4D --priority high --no-due
+			  reminders complete 1A2B3C4D
 			  reminders move 1A2B3C4D --section Dairy
 			  reminders delete 1A2B3C4D --dry-run
 			  reminders lists edit Groceries --group Home
@@ -21,7 +24,8 @@ struct Reminders: ParsableCommand {
 			  reminders selection
 			""",
 		subcommands: [
-			Lists.self, Show.self, Add.self, Move.self, DeleteReminders.self, Groups.self, Sections.self, Selection.self,
+			Lists.self, Show.self, Add.self, Edit.self, Complete.self, Uncomplete.self, Move.self, DeleteReminders.self,
+			Groups.self, Sections.self, Selection.self,
 		]
 	)
 }

@@ -122,7 +122,7 @@ struct ReminderStore {
 
 	static func unavailableCalls() -> [String] {
 		_ = loadFramework()
-		return Methods.all.filter { !$0.isAvailable }.map(\.description)
+		return (Methods.all + FieldMethods.all).filter { !$0.isAvailable }.map(\.description)
 	}
 
 	func lists() throws -> [ReminderList] {
@@ -175,13 +175,19 @@ struct ReminderStore {
 		try storedReminders().map(\.reminder)
 	}
 
-	func addReminder(titled title: String, toListWithID listID: UUID, sectionID: UUID? = nil) throws -> UUID {
+	func addReminder(
+		titled title: String,
+		fields: ReminderEdit = ReminderEdit(),
+		toListWithID listID: UUID,
+		sectionID: UUID? = nil
+	) throws -> UUID {
 		let list = try storedList(withID: listID)
 		guard !list.isGroup else { throw ReminderStoreError(detail: "a group cannot take a reminder") }
 		let request = try newSaveRequest()
 		let listChange = try Methods.listChange.object(from: request, passing: list.object)
 		let added = try Methods.newReminder.object(from: request, passing: title as NSString, listChange)
 		let id = try newReminderID(of: added)
+		try writeNew(fields, titled: title, on: added)
 		if let sectionID {
 			try assign(id, toSectionWithID: sectionID, of: list, on: listChange)
 		}
@@ -189,7 +195,7 @@ struct ReminderStore {
 		return id
 	}
 
-	func addSubtask(titled title: String, toReminderWithID parentID: UUID) throws -> UUID {
+	func addSubtask(titled title: String, fields: ReminderEdit = ReminderEdit(), toReminderWithID parentID: UUID) throws -> UUID {
 		guard let parent = try storedReminders().first(where: { $0.reminder.id == parentID }) else {
 			throw ReminderStoreError(detail: "the parent is gone, so nothing was changed")
 		}
@@ -200,8 +206,38 @@ struct ReminderStore {
 		}
 		let added = try Methods.newSubtask.object(from: request, passing: title as NSString, context)
 		let id = try newReminderID(of: added)
+		try writeNew(fields, titled: title, on: added)
 		try Methods.save.confirm(on: request)
 		return id
+	}
+
+	func editReminder(_ current: Reminder, to wanted: Reminder) throws {
+		guard let stored = try storedReminders().first(where: { $0.reminder.id == current.id }), stored.reminder == current else {
+			throw ReminderStoreError(detail: "the reminder changed before the edit, so nothing was changed")
+		}
+		let request = try newSaveRequest()
+		let change = try Methods.reminderChange.object(from: request, passing: stored.object)
+		try write(wanted, replacing: current, stored: storage(of: stored.object, by: Methods.reminderStorage), on: change)
+		try Methods.save.confirm(on: request)
+	}
+
+	func setCompleted(_ completed: Bool, withIDs ids: [UUID]) throws {
+		let stored = try storedReminders()
+		let targets = ids.compactMap { id in stored.first { $0.reminder.id == id && $0.reminder.isCompleted != completed } }
+		guard targets.count == ids.count else {
+			throw ReminderStoreError(detail: "the reminders changed before the write, so nothing was changed")
+		}
+		let request = try newSaveRequest()
+		for target in targets {
+			let change = try Methods.reminderChange.object(from: request, passing: target.object)
+			try FieldMethods.setCompleted.send(to: change, flag: completed)
+		}
+		try Methods.save.confirm(on: request)
+	}
+
+	private func writeNew(_ fields: ReminderEdit, titled title: String, on change: NSObject) throws {
+		let blank = Reminder.draft(titled: title, in: UUID(), under: nil)
+		try write(blank.applying(fields), replacing: blank, stored: nil, on: change)
 	}
 
 	func deleteReminders(withIDs ids: [UUID]) throws {
@@ -234,7 +270,7 @@ struct ReminderStore {
 		else {
 			throw ReminderStoreError(detail: "a reminder has no ID or no list")
 		}
-		let reminder = Reminder(
+		var reminder = Reminder(
 			id: try uuid(of: objectID),
 			title: try Methods.reminderTitle.object(from: stored) as? String ?? "",
 			listID: try uuid(of: listID),
@@ -242,6 +278,7 @@ struct ReminderStore {
 			isCompleted: try Methods.reminderIsCompleted.boolean(from: stored),
 			created: try Methods.reminderCreation.object(from: stored) as? Date ?? .distantPast
 		)
+		try addFields(of: object, storedIn: stored, to: &reminder)
 		return StoredReminder(object: object, objectID: objectID, reminder: reminder)
 	}
 

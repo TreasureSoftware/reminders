@@ -49,7 +49,7 @@ struct Show: ParsableCommand {
 				}
 			case .reminder(let reminder):
 				let shown = try reminderOutput(showing: [reminder], of: reminders, in: lists, from: store)
-				print(output.wantsJSON ? try shown.json(reminder) : try shown.text([reminder]))
+				print(output.wantsJSON ? try shown.json(reminder) : try shown.detail(reminder))
 			}
 		}
 	}
@@ -89,6 +89,7 @@ struct Add: ParsableCommand {
 	@Option(help: "The name, ID or URL of the section.") var section: String?
 	@Option(help: "The ID or URL of the reminder that gets this subtask.") var parent: String?
 	@Flag(help: "Print the change and make no change.") var dryRun = false
+	@OptionGroup var fields: FieldOptions
 	@OptionGroup var output: OutputOptions
 
 	func validate() throws {
@@ -98,10 +99,15 @@ struct Add: ParsableCommand {
 		guard section == nil || parent == nil else {
 			throw ValidationError("A subtask is in the section of its parent, so use --section or --parent.")
 		}
+		let edit = try fields.edit()
+		guard edit.repeatRule == .keep || edit.due != .keep else {
+			throw ValidationError("A repeat rule needs a due date, so add --due.")
+		}
 	}
 
 	func run() throws {
 		try output.reporting {
+			let edit = try fields.edit()
 			let store = try connect()
 			let lists = try Lists.read(from: store)
 			let reminders = try store.reminders()
@@ -120,7 +126,8 @@ struct Add: ParsableCommand {
 					title: title,
 					list: placement.list,
 					parent: placement.parent,
-					section: placement.section
+					section: placement.section,
+					edit: edit
 				)
 				let shown = try reminderOutput(
 					showing: placement.parent.map { [$0] } ?? [],
@@ -131,20 +138,26 @@ struct Add: ParsableCommand {
 				try emit(change, by: shown, as: output)
 				return
 			}
-			try add(to: placement, in: lists, store)
+			try add(with: edit, to: placement, in: lists, store)
 		}
 	}
 
-	private func add(to placement: ReminderPlacement, in lists: [ReminderList], _ store: ReminderStore) throws {
+	private func add(
+		with edit: ReminderEdit,
+		to placement: ReminderPlacement,
+		in lists: [ReminderList],
+		_ store: ReminderStore
+	) throws {
 		let id = if let parent = placement.parent {
-			try store.addSubtask(titled: title, toReminderWithID: parent.id)
+			try store.addSubtask(titled: title, fields: edit, toReminderWithID: parent.id)
 		} else {
-			try store.addReminder(titled: title, toListWithID: placement.list.id, sectionID: placement.section?.id)
+			try store.addReminder(titled: title, fields: edit, toListWithID: placement.list.id, sectionID: placement.section?.id)
 		}
+		let wanted = try Reminder.draft(titled: title, in: placement.list.id, under: placement.parent?.id).applying(edit)
 		let fresh = try? connect()
 		let reminders = try? fresh?.reminders()
 		guard let fresh, let reminders, let added = reminders.first(where: { $0.id == id }),
-			added.title == title, added.listID == placement.list.id, added.parentID == placement.parent?.id
+			added.hasTheFields(of: wanted), added.listID == placement.list.id, added.parentID == placement.parent?.id
 		else {
 			throw UnconfirmedChange(detail: "a new read does not show the reminder as it was added")
 		}
@@ -153,6 +166,165 @@ struct Add: ParsableCommand {
 			throw UnconfirmedChange(detail: "a new read does not show the reminder in its section")
 		}
 		try emit(.created(added), by: shown, as: output)
+	}
+}
+
+struct Edit: ParsableCommand {
+	static let configuration = CommandConfiguration(abstract: "Change the fields of a reminder that the options name.")
+
+	@Argument(help: "The ID or URL of the reminder.") var reminder: String
+	@Option(parsing: .unconditional, help: "The new title.") var title: String?
+	@OptionGroup var fields: FieldOptions
+	@Flag(help: "Remove the notes.") var noNotes = false
+	@Flag(name: .customLong("no-url"), help: "Remove the web address.") var noURL = false
+	@Flag(help: "Remove the priority.") var noPriority = false
+	@Flag(help: "Remove the flag.") var noFlagged = false
+	@Flag(help: "Remove the due date.") var noDue = false
+	@Flag(help: "Remove the repeat rule.") var noRepeat = false
+	@Flag(help: "Remove the location alert.") var noLocation = false
+	@Flag(help: "Print the change and make no change.") var dryRun = false
+	@OptionGroup var output: OutputOptions
+
+	func validate() throws {
+		guard !UsageFailure.isNumberInList(reminder) else {
+			throw ValidationError("edit needs the ID of the reminder, not its number in a list.")
+		}
+		guard try edit() != ReminderEdit() else {
+			throw ValidationError("edit needs an option that changes a field.")
+		}
+	}
+
+	func edit() throws -> ReminderEdit {
+		var edit = try fields.edit()
+		if let title {
+			guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+				throw ValidationError("The title of a reminder needs some text.")
+			}
+			edit.title = title
+		}
+		func requireOne(_ isCleared: Bool, _ isSet: Bool, _ option: String) throws {
+			guard !isCleared || !isSet else { throw ValidationError("Use --\(option) or --no-\(option), one of the two.") }
+		}
+		try requireOne(noNotes, edit.notes != .keep, "notes")
+		try requireOne(noURL, edit.link != .keep, "url")
+		try requireOne(noPriority, edit.priority != nil, "priority")
+		try requireOne(noFlagged, edit.isFlagged != nil, "flagged")
+		try requireOne(noDue, edit.due != .keep, "due")
+		try requireOne(noRepeat, edit.repeatRule != .keep, "repeat")
+		try requireOne(noLocation, edit.location != .keep, "location")
+		if noNotes { edit.notes = .clear }
+		if noURL { edit.link = .clear }
+		if noPriority { edit.priority = Priority.none }
+		if noFlagged { edit.isFlagged = false }
+		if noDue { edit.due = .clear }
+		if noRepeat { edit.repeatRule = .clear }
+		if noLocation { edit.location = .clear }
+		return edit
+	}
+
+	func run() throws {
+		try output.reporting {
+			let store = try connect()
+			let lists = try Lists.read(from: store)
+			let reminders = try store.reminders()
+			let target = try Reminder.resolve(reminder, in: reminders)
+			let wanted = try target.applying(edit())
+			let changed = wanted != target
+			guard changed, !dryRun else {
+				let shown = try reminderOutput(showing: [target], of: reminders, in: lists, from: store)
+				try emit(.edited(wanted, changed: changed, dryRun: dryRun), by: shown, as: output)
+				return
+			}
+			try store.editReminder(target, to: wanted)
+			let fresh = try? connect()
+			let after = try? fresh?.reminders()
+			guard let fresh, let after, let edited = after.first(where: { $0.id == target.id }),
+				edited.hasTheFields(of: wanted), edited.listID == target.listID, edited.parentID == target.parentID,
+				edited.isCompleted == target.isCompleted
+			else {
+				throw UnconfirmedChange(detail: "a new read does not show the reminder as it was edited")
+			}
+			let shown = try reminderOutput(showing: [edited], of: after, in: lists, from: fresh)
+			try emit(.edited(edited, changed: true, dryRun: false), by: shown, as: output)
+		}
+	}
+}
+
+private func setCompletion(
+	_ completed: Bool,
+	of references: [String],
+	dryRun: Bool,
+	as options: OutputOptions
+) throws {
+	let store = try connect()
+	let lists = try Lists.read(from: store)
+	let reminders = try store.reminders()
+	var seen: Set<UUID> = []
+	let targets = try references.map { try Reminder.resolve($0, in: reminders) }.filter { seen.insert($0.id).inserted }
+	let changed = Set(targets.filter { $0.isCompleted != completed }.map(\.id))
+	guard !changed.isEmpty, !dryRun else {
+		let planned = targets.map { target in
+			var reminder = target
+			reminder.isCompleted = completed
+			return reminder
+		}
+		let shown = try reminderOutput(showing: targets, of: reminders, in: lists, from: store)
+		try emit(.completion(completed, of: planned, changed: changed, dryRun: dryRun), by: shown, as: options)
+		return
+	}
+	try store.setCompleted(completed, withIDs: targets.map(\.id).filter(changed.contains))
+	let fresh = try? connect()
+	let after = try? fresh?.reminders()
+	let written = after.map { after in targets.compactMap { target in after.first { $0.id == target.id } } } ?? []
+	guard let fresh, let after, written.count == targets.count, written.allSatisfy({ $0.isCompleted == completed }) else {
+		throw UnconfirmedChange(detail: "a new read does not show each reminder in its new state")
+	}
+	let shown = try reminderOutput(showing: written, of: after, in: lists, from: fresh)
+	try emit(.completion(completed, of: written, changed: changed, dryRun: false), by: shown, as: options)
+}
+
+private func requireReminderIDs(_ references: [String], for verb: String) throws {
+	guard !references.isEmpty else {
+		throw ValidationError("\(verb) needs the ID or the URL of one or more reminders.")
+	}
+	guard !references.contains(where: UsageFailure.isNumberInList) else {
+		throw ValidationError("\(verb) needs the ID of the reminder, not its number in a list.")
+	}
+}
+
+struct Complete: ParsableCommand {
+	static let configuration = CommandConfiguration(abstract: "Mark reminders as completed.")
+
+	@Argument(help: "The ID or URL of each reminder.") var reminders: [String] = []
+	@Flag(help: "Print the change and make no change.") var dryRun = false
+	@OptionGroup var output: OutputOptions
+
+	func validate() throws {
+		try requireReminderIDs(reminders, for: "complete")
+	}
+
+	func run() throws {
+		try output.reporting {
+			try setCompletion(true, of: reminders, dryRun: dryRun, as: output)
+		}
+	}
+}
+
+struct Uncomplete: ParsableCommand {
+	static let configuration = CommandConfiguration(abstract: "Mark reminders as not completed.")
+
+	@Argument(help: "The ID or URL of each reminder.") var reminders: [String] = []
+	@Flag(help: "Print the change and make no change.") var dryRun = false
+	@OptionGroup var output: OutputOptions
+
+	func validate() throws {
+		try requireReminderIDs(reminders, for: "uncomplete")
+	}
+
+	func run() throws {
+		try output.reporting {
+			try setCompletion(false, of: reminders, dryRun: dryRun, as: output)
+		}
 	}
 }
 

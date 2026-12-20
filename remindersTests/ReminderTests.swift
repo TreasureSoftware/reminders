@@ -40,6 +40,16 @@ private func url(_ reminder: Reminder) -> String {
 	"x-apple-reminderkit://REMCDReminder/\(reminder.id.uuidString)"
 }
 
+private func row(id: String?, parent: String?, subtasks: [UUID] = [], title: String, url: String?) -> String {
+	func quoted(_ value: String?) -> String {
+		value.map { "\"\($0)\"" } ?? "null"
+	}
+	let subtaskIDs = subtasks.map { quoted($0.uuidString) }.joined(separator: ",")
+	return #"{"completed":false,"due":null,"flagged":false,"id":\#(quoted(id)),"link":null,"list":\#(listJSON),"#
+		+ #""location":null,"notes":null,"parentID":\#(quoted(parent)),"priority":"none","repeat":null,"section":null,"#
+		+ #""subtaskIDs":[\#(subtaskIDs)],"title":"\#(title)","url":\#(quoted(url))}"#
+}
+
 struct ReminderTests {
 	@Test func putsEachSubtaskAfterItsParentInTheOrderOfCreation() {
 		#expect(Reminder.outline(of: all) == [parent, child, secondChild, sibling])
@@ -117,12 +127,10 @@ struct ReminderTests {
 
 		#expect(
 			try output.json(parent)
-				== #"{"completed":false,"id":"\#(parent.id.uuidString)","list":\#(listJSON),"parentID":null,"section":null,"subtaskIDs":["\#(child.id.uuidString)","\#(secondChild.id.uuidString)"],"title":"Plan","url":"\#(url(parent))"}"#
+				== row(id: parent.id.uuidString, parent: nil, subtasks: [child.id, secondChild.id], title: "Plan", url: url(parent))
 		)
-		#expect(
-			try output.json([child])
-				== #"[{"completed":false,"id":"\#(child.id.uuidString)","list":\#(listJSON),"parentID":"\#(parent.id.uuidString)","section":null,"subtaskIDs":[],"title":"Draft","url":"\#(url(child))"}]"#
-		)
+		let draft = row(id: child.id.uuidString, parent: parent.id.uuidString, title: "Draft", url: url(child))
+		#expect(try output.json([child]) == "[\(draft)]")
 		#expect(try output.json([Reminder]()) == "[]")
 	}
 
@@ -143,10 +151,8 @@ struct ReminderTests {
 		let output = ReminderOutput(lists: [work], reminders: all)
 		let change = ReminderChange.planned(title: "New", list: work, parent: parent)
 
-		#expect(
-			try output.json(change)
-				== #"{"change":"create","dryRun":true,"reminder":{"completed":false,"id":null,"list":\#(listJSON),"parentID":"\#(parent.id.uuidString)","section":null,"subtaskIDs":[],"title":"New","url":null}}"#
-		)
+		let planned = row(id: nil, parent: parent.id.uuidString, title: "New", url: nil)
+		#expect(try output.json(change) == #"{"change":"create","dryRun":true,"reminder":\#(planned)}"#)
 		#expect(try output.text(change) == "would create\topen\tNew\tWork\t-\t\(parent.id.uuidString)\t-\t-")
 	}
 

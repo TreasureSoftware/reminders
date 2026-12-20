@@ -2,13 +2,53 @@ import Foundation
 
 struct Reminder: Equatable {
 	let id: UUID
-	let title: String
+	var title: String
 	let listID: UUID
 	let parentID: UUID?
-	let isCompleted: Bool
+	var isCompleted: Bool
 	let created: Date
+	var notes: String? = nil
+	var link: String? = nil
+	var priority = Priority.none
+	var isFlagged = false
+	var due: DueDate? = nil
+	var repeatRule: RepeatRule? = nil
+	var location: LocationAlert? = nil
 
 	var url: String { "x-apple-reminderkit://REMCDReminder/\(id.uuidString)" }
+
+	static func draft(titled title: String, in listID: UUID, under parentID: UUID?) -> Reminder {
+		Reminder(id: UUID(), title: title, listID: listID, parentID: parentID, isCompleted: false, created: .distantPast)
+	}
+
+	func applying(_ edit: ReminderEdit) throws -> Reminder {
+		var result = self
+		result.title = edit.title ?? title
+		result.notes = edit.notes.applied(to: notes)
+		result.link = edit.link.applied(to: link)
+		result.priority = edit.priority ?? priority
+		result.isFlagged = edit.isFlagged ?? isFlagged
+		result.due = edit.due.applied(to: due)
+		result.repeatRule = edit.repeatRule.applied(to: repeatRule)
+		result.location = edit.location.applied(to: location)
+		if let location, result.location?.isAtTheSamePlace(as: location) == true {
+			result.location = location
+		}
+		if result.repeatRule != nil, result.due == nil {
+			if case .set = edit.repeatRule {
+				throw ReminderEditError.repeatNeedsDueDate
+			}
+			if edit.due == .clear {
+				throw ReminderEditError.dueDateNeededByRepeat
+			}
+		}
+		return result
+	}
+
+	func hasTheFields(of other: Reminder) -> Bool {
+		title == other.title && notes == other.notes && link == other.link && priority == other.priority
+			&& isFlagged == other.isFlagged && due == other.due && repeatRule == other.repeatRule && location == other.location
+	}
 
 	static func outline(of reminders: [Reminder]) -> [Reminder] {
 		let ordered = reminders.sorted { ($0.created, $0.id.uuidString) < ($1.created, $1.id.uuidString) }
