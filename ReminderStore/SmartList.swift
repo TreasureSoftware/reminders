@@ -67,27 +67,11 @@ extension ReminderFilter {
 
 	func smartListData() throws -> Data {
 		var object: [String: Any] = [:]
-		let usesLongForm = due != nil || !listIDs.isEmpty
-		if usesLongForm {
-			object["operation"] = "and"
-		}
 		if isFlagged {
 			object["flagged"] = true
 		}
 		if !tags.isEmpty {
-			let names: Any = usesLongForm ? ["include": tags, "exclude": [String](), "operation": "and"] : tags
-			object["hashtags"] = ["hashtags": names]
-		}
-		switch due {
-		case .today:
-			object["date"] = ["today": false]
-		case .on(let date):
-			object["date"] = ["onDate": String(format: "%02d-%02d-%04d", date.day, date.month, date.year)]
-		case nil:
-			break
-		}
-		if !listIDs.isEmpty {
-			object["lists"] = ["exclude": [String](), "include": listIDs.map(\.uuidString)]
+			object["hashtags"] = ["hashtags": tags]
 		}
 		return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
 	}

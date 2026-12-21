@@ -99,6 +99,9 @@ enum UsageFailure {
 		guard let option = (line.leadingOptions + line.trailingOptions).first(where: { !accepted.contains($0) }) else {
 			return nil
 		}
+		if named == SmartLists.Create.self, SmartLists.Create.refusedOptions.contains(option) {
+			return SmartLists.Create.refusal
+		}
 		let elsewhere = named == nil ? Reminders.configuration.subcommands.flatMap(options) : []
 		let nearest = nearest(to: option, in: (accepted + elsewhere).filter { $0.hasPrefix("--") })
 		let owner = accepted.contains(nearest)

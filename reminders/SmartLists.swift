@@ -134,7 +134,7 @@ struct SmartLists: ParsableCommand {
 			abstract: "Create a custom smart list that shows the reminders that match each filter.",
 			discussion: """
 				The filters are those of show. 'reminders show NAME' then prints what 'reminders show' prints with the same filters. \
-				--due today moves with the day. tomorrow and a date stay on that day. A smart list cannot filter by section.
+				A smart list cannot filter by list, by due date or by section.
 				"""
 		)
 
@@ -142,45 +142,35 @@ struct SmartLists: ParsableCommand {
 		@Option(name: .customLong("tag"), help: "Show the reminders that have this tag. Repeat it to need each tag.")
 		var tags: [String] = []
 		@Flag(help: "Show the flagged reminders.") var flagged = false
-		@Option(help: "Show the reminders due on this day: YYYY-MM-DD, today or tomorrow.") var due: String?
-		@Option(help: "Show the reminders of this list, by name, ID or URL.") var list: String?
-		@Option(help: .hidden) var section: String?
 		@Flag(help: "Print the change and make no change.") var dryRun = false
 		@OptionGroup var output: OutputOptions
 
+		static let refusedOptions = ["--due", "--list", "--section"]
+		static let refusal = CommandFailure.usage(
+			"A smart list cannot filter by list, by due date or by section. Reminders does not apply that part of a filter that this tool writes, so the smart list would show other reminders than 'reminders show'.",
+			hint: "Use --tag or --flagged."
+		)
+
 		func validate() throws {
 			try Lists.requireText(name, of: "smart list")
-			guard section == nil else {
-				throw ValidationError("A smart list cannot filter by section. Use --list, --tag, --flagged or --due.")
+			guard !tags.isEmpty || flagged else {
+				throw ValidationError("smart-lists create needs --tag or --flagged.")
 			}
-			guard !tags.isEmpty || flagged || due != nil || list != nil else {
-				throw ValidationError("smart-lists create needs --tag, --flagged, --due or --list.")
-			}
-			_ = try filter(listIDs: [])
+			_ = try filter()
 		}
 
-		func filter(listIDs: [UUID]) throws -> ReminderFilter {
+		func filter() throws -> ReminderFilter {
 			let names = tags.compactMap(Tag.name)
 			guard names.count == tags.count else {
 				throw ValidationError("The name of a tag is one word with no space or comma, such as work.")
 			}
-			let day = try due.map { text in
-				guard let day = DueFilter(text, now: Date(), calendar: .ofTheMac) else {
-					throw ValidationError("'\(text)' is not a date. Use YYYY-MM-DD, today or tomorrow.")
-				}
-				if case .on(let date) = day, date.time != nil {
-					throw ValidationError("A smart list filters by day, so give --due with no time.")
-				}
-				return day
-			}
-			return ReminderFilter(tags: names, isFlagged: flagged, due: day, listIDs: listIDs)
+			return ReminderFilter(tags: names, isFlagged: flagged)
 		}
 
 		func run() throws {
 			try output.reporting {
 				let store = try connect()
-				let lists = try Lists.read(from: store)
-				var wanted = try filter(listIDs: list.map { [try ReminderList.resolve($0, in: lists).id] } ?? [])
+				var wanted = try filter()
 				if !wanted.tags.isEmpty {
 					let known = Tag.known(try store.tags(), on: try store.reminders())
 					wanted.tags = wanted.tags.map { Tag.spelling(of: $0, in: known) }

@@ -177,9 +177,9 @@ reminders smart-lists
   Prints each custom smart list with its ID, URL and filter.
   Example: reminders smart-lists --json
 
-reminders smart-lists create NAME [--tag TAG] [--flagged] [--due DATE] [--list LIST] [--dry-run]
-  Needs one filter or more. --due today moves with the day. tomorrow and a date stay on that day.
-  Example: reminders smart-lists create "reminders test smart" --tag reminderstest --list "reminders test"
+reminders smart-lists create NAME [--tag TAG] [--flagged] [--dry-run]
+  Needs one filter or more.
+  Example: reminders smart-lists create "reminders test smart" --tag reminderstest --flagged
 
 reminders templates
   Prints each template with its ID.
@@ -376,7 +376,7 @@ New smart list.
 
 ## Known limits
 
-- smart-lists create has no --section, because ReminderKit cannot save that filter.
+- smart-lists create has no --section, because ReminderKit cannot save that filter. It has no --list and no --due either: Reminders does not apply that part of a filter that this tool writes, and the smart list would show other reminders than 'reminders show'.
 - tags rename does not update a smart list filter that names the old tag. Delete that smart list and create it again.
 - The order of the reminders of one list is: the reminders with no section, then each section. In each part, the order is the creation date, and a subtask follows its parent. With more than one list, the order is the list name, then the creation date. The Reminders window can show another order.
 - open has no URL for a template or for an attachment.
