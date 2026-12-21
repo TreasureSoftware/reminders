@@ -32,17 +32,25 @@ private final class Node: AccessibilityNode {
 	}
 }
 
-private func row(cell identifier: String?, field: String) -> Node {
-	Node("AXRow", [Node("AXCell", identifier: identifier, [Node("AXGroup", [Node("AXTextField", identifier: field)])])])
+private func row(group identifier: String?, field: String) -> Node {
+	Node("AXRow", [
+		Node("AXCell", [
+			Node("AXGroup", identifier: identifier, [
+				Node("AXUnknown", identifier: "_NS:92"),
+				Node("AXTextField", identifier: field),
+				Node("AXButton"),
+			]),
+		]),
+	])
 }
 
 private func reminderRow() -> Node {
-	row(cell: "TTRMRemindersListCellView", field: "_NS:31")
+	row(group: "TTRMRemindersListCellView", field: "_NS:31")
 }
 
 private final class Screen {
-	let listRow = row(cell: nil, field: "_NS:31")
-	let header = row(cell: "TTRMRemindersListCellView", field: "_NS:11")
+	let listRow = row(group: nil, field: "_NS:31")
+	let header = row(group: "TTRMRemindersListCellView", field: "_NS:11")
 	let first = reminderRow()
 	let second = reminderRow()
 	let button = Node("AXButton")
@@ -87,7 +95,7 @@ enum IneligibleFocus: CaseIterable {
 		case .noWindow: return (screen.list, nil)
 		case .otherWindow: return (screen.list, screen.otherWindow)
 		case .sidebar: return (screen.sidebar, screen.window)
-		case .editedTitle: return (screen.first.cell.children[0].children[0], screen.window)
+		case .editedTitle: return (screen.first.cell.children[0].children[1], screen.window)
 		case .button: return (screen.button, screen.window)
 		case .sectionHeader: screen.list.selectedRows = [screen.header]
 		case .nothingSelected: screen.list.selectedRows = []

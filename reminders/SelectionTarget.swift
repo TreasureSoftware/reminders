@@ -43,8 +43,12 @@ enum ReminderSelection {
 
 	private static func isReminder<Node: AccessibilityNode>(_ row: Node) -> Bool {
 		row.role == kAXRowRole && row.children.contains { cell in
-			cell.role == kAXCellRole && cell.identifier == "TTRMRemindersListCellView" && holdsTitleField(cell)
+			cell.role == kAXCellRole && holdsReminderView(cell)
 		}
+	}
+
+	private static func holdsReminderView<Node: AccessibilityNode>(_ node: Node) -> Bool {
+		node.identifier == "TTRMRemindersListCellView" && holdsTitleField(node) || node.children.contains(where: holdsReminderView)
 	}
 
 	private static func holdsTitleField<Node: AccessibilityNode>(_ node: Node) -> Bool {
