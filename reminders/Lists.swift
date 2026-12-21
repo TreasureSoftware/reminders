@@ -127,6 +127,9 @@ struct Lists: ParsableCommand {
 					incompleteCount: target.incompleteCount
 				)
 				let kind: ListChange.Kind = edited.name == target.name && edited.group?.id == target.group?.id ? .none : .edit
+				if edited.group?.id != target.group?.id {
+					try store.requireMove(ofListsWithIDs: [target.id], toGroupWithID: edited.group?.id)
+				}
 				var result = edited
 				if kind == .edit, !dryRun {
 					result = try save(edited, over: target, in: store)
@@ -141,7 +144,13 @@ struct Lists: ParsableCommand {
 				try store.renameContainer(withID: target.id, from: target.name, to: edited.name)
 			}
 			if edited.group?.id != target.group?.id {
-				try store.moveLists(withIDs: [target.id], toGroupWithID: edited.group?.id)
+				do {
+					try store.moveLists(withIDs: [target.id], toGroupWithID: edited.group?.id)
+				} catch let failure as ReminderStoreError where edited.name != target.name {
+					throw UnconfirmedChange(
+						detail: "the list is now named '\(ListOutput.singleLine(edited.name))', but \(failure.detail)"
+					)
+				}
 			}
 			let fresh = (try? connect().lists())?.first {
 				$0.id == target.id && $0.name == edited.name && $0.group?.id == edited.group?.id

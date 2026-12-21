@@ -33,18 +33,30 @@ extension ReminderStore {
 		try Methods.save.confirm(on: request)
 	}
 
-	func moveLists(withIDs ids: [UUID], toGroupWithID groupID: UUID?) throws {
+	func requireMove(ofListsWithIDs ids: [UUID], toGroupWithID groupID: UUID?) throws {
+		_ = try plannedMove(ofListsWithIDs: ids, toGroupWithID: groupID)
+	}
+
+	private func plannedMove(
+		ofListsWithIDs ids: [UUID],
+		toGroupWithID groupID: UUID?
+	) throws -> (lists: [StoredList], group: StoredList?) {
 		let containers = try storedLists()
 		let lists = ids.compactMap { id in containers.first { $0.id == id && !$0.isGroup } }
 		let group = containers.first { $0.id == groupID && $0.isGroup }
 		guard lists.count == ids.count, group?.id == groupID else {
-			throw ReminderStoreError(detail: "the lists changed before the move, so nothing was changed")
+			throw ReminderStoreError(detail: "the lists changed before the move, so the lists were not moved")
 		}
+		guard lists.allSatisfy({ group == nil || group?.account === $0.account }) else {
+			throw ReminderStoreError(detail: "a list cannot go into a group of another account")
+		}
+		return (lists, group)
+	}
+
+	func moveLists(withIDs ids: [UUID], toGroupWithID groupID: UUID?) throws {
+		let (lists, group) = try plannedMove(ofListsWithIDs: ids, toGroupWithID: groupID)
 		let request = try newSaveRequest()
 		for list in lists {
-			guard group == nil || group?.account === list.account else {
-				throw ReminderStoreError(detail: "a list cannot go into a group of another account")
-			}
 			let accountChange = try Methods.accountChange.object(from: request, passing: list.account)
 			let listChange = try Methods.listChange.object(from: request, passing: list.object)
 			let groupChange = try group.map { try Methods.listChange.object(from: request, passing: $0.object) }
