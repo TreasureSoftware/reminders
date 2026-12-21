@@ -367,9 +367,6 @@ struct CommandFailure: Error {
 	}
 
 	func json() throws -> String {
-		let encoder = JSONEncoder()
-		encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-		let fields = ["error": code, "message": message, "hint": hint]
-		return String(decoding: try encoder.encode(fields), as: UTF8.self)
+		try ListOutput.encoded(["error": code, "message": message, "hint": hint])
 	}
 }

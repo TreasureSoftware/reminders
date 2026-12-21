@@ -138,7 +138,7 @@ struct ReminderOutput {
 	}
 
 	func json(_ parts: [ListSectionLayout.Part]) throws -> String {
-		try encoded(
+		try ListOutput.encoded(
 			LayoutRow(
 				reminders: try parts.flatMap(\.reminders).map(row),
 				sections: parts.compactMap(\.section).map(SectionReference.init)
@@ -155,11 +155,11 @@ struct ReminderOutput {
 	}
 
 	func json(_ shown: [Reminder]) throws -> String {
-		try encoded(try rows(shown))
+		try ListOutput.encoded(try rows(shown))
 	}
 
 	func json(_ shown: Reminder) throws -> String {
-		try encoded(try row(shown))
+		try ListOutput.encoded(try row(shown))
 	}
 
 	func text(_ change: ReminderChange) throws -> String {
@@ -228,19 +228,19 @@ struct ReminderOutput {
 	func json(_ change: ReminderChange) throws -> String {
 		switch change {
 		case .planned(let title, let list, let parent, let section, let edit):
-			try encoded(CreateRow(dryRun: true, reminder: try planned(title, list, parent, section, edit)))
+			try ListOutput.encoded(CreateRow(dryRun: true, reminder: try planned(title, list, parent, section, edit)))
 		case .created(let reminder):
-			try encoded(CreateRow(dryRun: false, reminder: try row(reminder)))
+			try ListOutput.encoded(CreateRow(dryRun: false, reminder: try row(reminder)))
 		case .deleted(let deleted, let dryRun):
-			try encoded(DeleteRow(dryRun: dryRun, removedReminderCount: deleted.count, reminders: try deleted.map(row)))
+			try ListOutput.encoded(DeleteRow(dryRun: dryRun, removedReminderCount: deleted.count, reminders: try deleted.map(row)))
 		case .moved(let reminder, let target, let dryRun):
-			try encoded(
+			try ListOutput.encoded(
 				ChangedRow(change: target == nil ? "none" : "move", dryRun: dryRun, reminder: try row(reminder, to: target, dryRun))
 			)
 		case .edited(let reminder, let changed, let dryRun):
-			try encoded(ChangedRow(change: changed ? "edit" : "none", dryRun: dryRun, reminder: try row(reminder)))
+			try ListOutput.encoded(ChangedRow(change: changed ? "edit" : "none", dryRun: dryRun, reminder: try row(reminder)))
 		case .completion(let completed, let targets, let changed, _, let dryRun):
-			try encoded(
+			try ListOutput.encoded(
 				CompletionRow(
 					change: changed.isEmpty ? "none" : completed ? "complete" : "uncomplete",
 					changedReminderCount: changed.count,
@@ -297,9 +297,5 @@ struct ReminderOutput {
 			reminder: nil,
 			subtaskIDs: []
 		)
-	}
-
-	private func encoded(_ value: some Encodable) throws -> String {
-		try ListOutput.encoded(value)
 	}
 }
