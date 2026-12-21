@@ -128,6 +128,13 @@ struct CommandFailure: Error {
 			self = .usage("A repeat rule needs a due date.", hint: "Set the due date in the same command: --due YYYY-MM-DD")
 		case ReminderEditError.dueDateNeededByRepeat:
 			self = .usage("The reminder repeats, and a repeat rule needs a due date.", hint: "Remove the repeat rule also: --no-due --no-repeat")
+		case ReminderCompletionError.repeatingWithAttachment(let reminder):
+			self = CommandFailure(
+				code: "unsupported-completion",
+				exitCode: 4,
+				message: "The reminder \(reminder.id.uuidString) repeats and has an attachment. Reminders refuses this tool the copy of the attachment into the completed occurrence, so it cannot complete the reminder. Nothing was changed.",
+				hint: "Complete it in the Reminders app, or run 'reminders attachments delete ATTACHMENT' to remove the attachment first. 'reminders attachments' prints each attachment with its ID."
+			)
 		case ContainerReferenceError.groupNotFound(let reference):
 			self = .notFound("No group matches '\(reference)'.", hint: "Run 'reminders groups' to see each group with its ID and URL.")
 		case ContainerReferenceError.sectionNotFound(let reference):

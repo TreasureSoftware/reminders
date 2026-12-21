@@ -400,6 +400,9 @@ private func setCompletion(
 	var seen: Set<UUID> = []
 	let targets = try references.map { try Reminder.resolve($0, in: reminders) }.filter { seen.insert($0.id).inserted }
 	let changed = Set(targets.filter { $0.isCompleted != completed }.map(\.id))
+	if completed, let blocked = targets.first(where: { changed.contains($0.id) && $0.repeatRule != nil && !$0.attachments.isEmpty }) {
+		throw ReminderCompletionError.repeatingWithAttachment(blocked)
+	}
 	guard !changed.isEmpty, !dryRun else {
 		let planned = targets.map { target in
 			var reminder = target

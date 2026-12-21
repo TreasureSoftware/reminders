@@ -184,3 +184,7 @@ enum ReminderEditError: Error, Equatable {
 	case repeatNeedsDueDate
 	case dueDateNeededByRepeat
 }
+
+enum ReminderCompletionError: Error, Equatable {
+	case repeatingWithAttachment(Reminder)
+}
