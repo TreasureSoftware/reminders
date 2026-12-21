@@ -12,6 +12,7 @@ struct CommandWords {
 	private(set) var trailingOptions: [String] = []
 	private(set) var wantsJSON = false
 	private(set) var hasWrongFormat = false
+	private(set) var valuesTakenFromNextWord: [(option: String, value: String)] = []
 
 	init(_ arguments: [String]) {
 		var remaining = arguments[...]
@@ -30,6 +31,9 @@ struct CommandWords {
 			let takesDash = ["--location", "--notes", "--search", "--title"].contains(name)
 			if value == nil, Self.optionsWithValue.contains(name), takesDash || remaining.first?.hasPrefix("-") == false {
 				value = remaining.popFirst()
+				if takesDash, let value {
+					valuesTakenFromNextWord.append((name, value))
+				}
 			}
 			if words.isEmpty {
 				leadingOptions.append(name)

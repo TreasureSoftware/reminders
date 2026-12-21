@@ -14,6 +14,15 @@ enum UsageFailure {
 		return unknownCommand(stray, under: parent)
 	}
 
+	static func optionTakenAsValue(in line: CommandWords) -> CommandFailure? {
+		let accepted = options(of: path(of: line.words).last ?? Reminders.self)
+		guard let taken = line.valuesTakenFromNextWord.first(where: { accepted.contains($0.value) }) else { return nil }
+		return .usage(
+			"\(taken.option) needs a value, and the next word is the option \(taken.value).",
+			hint: "Give \(taken.option) its value, or write \(taken.option)=\(taken.value) for that text."
+		)
+	}
+
 	static func failure(for error: any Error, in line: CommandWords) -> CommandFailure {
 		let verb = line.words.first
 		if verb == "add", line.words.count > 2 {

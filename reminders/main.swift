@@ -17,6 +17,10 @@ if let failure = UsageFailure.unknownHelpTopic(in: .current) {
 	end(with: failure)
 }
 
+if let failure = UsageFailure.optionTakenAsValue(in: .current) {
+	end(with: failure)
+}
+
 do {
 	var command = try Reminders.parseAsRoot()
 	try command.run()
