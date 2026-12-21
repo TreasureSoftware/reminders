@@ -5,12 +5,6 @@ private func emit(_ change: GroupChange, as output: OutputOptions) throws {
 	print(output.wantsJSON ? try ContainerOutput.json(change) : ContainerOutput.text(change))
 }
 
-private func requireText(_ name: String) throws {
-	guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-		throw ValidationError("The name of a group needs some text.")
-	}
-}
-
 private func resolve(_ reference: String, in groups: [ListGroup]) throws -> ListGroup {
 	let group = try ReminderGroup.resolve(reference, in: groups.map(\.group))
 	return groups.first { $0.group.id == group.id } ?? ListGroup(group: group, lists: [])
@@ -44,7 +38,7 @@ struct Groups: ParsableCommand {
 		@OptionGroup var output: OutputOptions
 
 		func validate() throws {
-			try requireText(name)
+			try Lists.requireText(name, of: "group")
 		}
 
 		func run() throws {
@@ -88,7 +82,7 @@ struct Groups: ParsableCommand {
 		@OptionGroup var output: OutputOptions
 
 		func validate() throws {
-			try requireText(name)
+			try Lists.requireText(name, of: "group")
 		}
 
 		func run() throws {

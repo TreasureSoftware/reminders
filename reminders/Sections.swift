@@ -5,12 +5,6 @@ private func emit(_ change: SectionChange, as output: OutputOptions) throws {
 	print(output.wantsJSON ? try ContainerOutput.json(change) : ContainerOutput.text(change))
 }
 
-private func requireText(_ name: String) throws {
-	guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-		throw ValidationError("The name of a section needs some text.")
-	}
-}
-
 private struct Target {
 	let section: ReminderSection
 	let list: ReminderList
@@ -71,7 +65,7 @@ struct Sections: ParsableCommand {
 		@OptionGroup var output: OutputOptions
 
 		func validate() throws {
-			try requireText(name)
+			try Lists.requireText(name, of: "section")
 		}
 
 		func run() throws {
@@ -116,7 +110,7 @@ struct Sections: ParsableCommand {
 		@OptionGroup var output: OutputOptions
 
 		func validate() throws {
-			try requireText(name)
+			try Lists.requireText(name, of: "section")
 		}
 
 		func run() throws {

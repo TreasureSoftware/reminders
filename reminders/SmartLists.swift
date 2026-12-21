@@ -165,9 +165,7 @@ struct SmartLists: ParsableCommand {
 		@OptionGroup var output: OutputOptions
 
 		func validate() throws {
-			guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-				throw ValidationError("The name of a smart list needs some text.")
-			}
+			try Lists.requireText(name, of: "smart list")
 			guard section == nil else {
 				throw ValidationError("A smart list cannot filter by section. Use --list, --tag, --flagged or --due.")
 			}
