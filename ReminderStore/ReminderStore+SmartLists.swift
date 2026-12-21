@@ -42,9 +42,7 @@ extension ReminderStore {
 		guard let stored = try storedSmartLists().first(where: { $0.smartList == smartList }) else {
 			throw ReminderStoreError(detail: "the smart list changed before the delete, so nothing was deleted")
 		}
-		guard let account = try SmartListMethods.account.object(from: stored.object) else {
-			throw ReminderStoreError(detail: "\(SmartListMethods.account.description) gave no result")
-		}
+		let account = try storage(of: stored.object, by: SmartListMethods.account)
 		let request = try newSaveRequest()
 		let accountChange = try Methods.accountChange.object(from: request, passing: account)
 		let change = try SmartListMethods.change.object(from: request, passing: stored.object)

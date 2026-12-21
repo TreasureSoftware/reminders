@@ -196,9 +196,7 @@ struct ReminderStore {
 		}
 		let request = try newSaveRequest()
 		let parentChange = try Methods.reminderChange.object(from: request, passing: parent.object)
-		guard let context = try Methods.subtaskContext.object(from: parentChange) else {
-			throw ReminderStoreError(detail: "\(Methods.subtaskContext.description) gave no result")
-		}
+		let context = try storage(of: parentChange, by: Methods.subtaskContext)
 		let added = try Methods.newSubtask.object(from: request, passing: title as NSString, context)
 		let id = try newReminderID(of: added)
 		try writeNew(fields, titled: title, on: added)
@@ -328,9 +326,7 @@ struct ReminderStore {
 	private func listAndSublists(from reminderList: NSObject, in account: NSObject) throws -> [StoredList] {
 		let top = try storedList(from: reminderList, in: account)
 		guard top.isGroup else { return [top] }
-		guard let context = try Methods.sublistContext.object(from: reminderList) else {
-			throw ReminderStoreError(detail: "\(Methods.sublistContext.description) gave no result")
-		}
+		let context = try storage(of: reminderList, by: Methods.sublistContext)
 		return try [top] + objects(in: Methods.sublists.fetch(from: context)).flatMap { list in
 			try listAndSublists(from: list, in: account)
 		}

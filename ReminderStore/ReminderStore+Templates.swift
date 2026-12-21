@@ -80,9 +80,7 @@ extension ReminderStore {
 			}
 			let enumeration = try TemplateMethods.enumeration.newInstance(passing: accountID)
 			let result = try TemplateMethods.perform.fetch(from: store, passing: enumeration)
-			guard let storages = try TemplateMethods.storages.object(from: result) else {
-				throw ReminderStoreError(detail: "\(TemplateMethods.storages.description) gave no result")
-			}
+			let storages = try storage(of: result, by: TemplateMethods.storages)
 			return try objects(in: storages).map { storage in
 				guard let objectID = try TemplateMethods.id.object(from: storage) else {
 					throw ReminderStoreError(detail: "a template has no ID")

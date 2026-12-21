@@ -15,9 +15,7 @@ extension ReminderStore {
 		let account = try Methods.defaultAccount.fetch(from: store)
 		let request = try newSaveRequest()
 		let accountChange = try Methods.accountChange.object(from: request, passing: account)
-		guard let context = try Methods.groupContext.object(from: accountChange) else {
-			throw ReminderStoreError(detail: "\(Methods.groupContext.description) gave no result")
-		}
+		let context = try storage(of: accountChange, by: Methods.groupContext)
 		let added = try Methods.newGroup.object(from: request, passing: name as NSString, context)
 		let id = try uuid(of: objectID(of: storage(of: added, by: Methods.changeStorage)))
 		try Methods.save.confirm(on: request)
@@ -70,9 +68,7 @@ extension ReminderStore {
 
 	func requireNoSmartList(inGroupWithID id: UUID) throws {
 		let group = try storedList(withID: id)
-		guard let context = try Methods.sublistContext.object(from: group.object) else {
-			throw ReminderStoreError(detail: "\(Methods.sublistContext.description) gave no result")
-		}
+		let context = try storage(of: group.object, by: Methods.sublistContext)
 		guard try objects(in: Methods.smartLists.fetch(from: context)).isEmpty else {
 			throw ReminderStoreError(detail: "the group holds a smart list, so move the smart list out in Reminders first")
 		}
@@ -193,10 +189,7 @@ extension ReminderStore {
 	}
 
 	private func sectionsContext(of listChange: NSObject) throws -> NSObject {
-		guard let context = try Methods.sectionsContext.object(from: listChange) else {
-			throw ReminderStoreError(detail: "\(Methods.sectionsContext.description) gave no result")
-		}
-		return context
+		try storage(of: listChange, by: Methods.sectionsContext)
 	}
 
 	private func sectionObjectID(in sectionStorage: NSObject) throws -> NSObject {
