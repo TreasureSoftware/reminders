@@ -25,16 +25,28 @@
       "path": "reminders",
       "target-membership": [
         "reminders",
+        "remindersTests",
+      ],
+      "membership-exceptions": [
+        {
+          "target": "remindersTests",
+          "exclusions": [
+            "Info.plist",
+            "main.swift",
+          ],
+        },
       ],
     },
+    { "kind": "folder", "path": "remindersTests", "target-membership": [ "remindersTests" ] },
     {
       "kind": "group",
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/reminders", "id": "982C04B630D753850083FFE4", "type": "compiled.mach-o.executable", "index": false },
+        { "path": "<PRODUCTS>/remindersTests.xctest", "id": "982C04D330D753D90083FFE4", "type": "wrapper.cfbundle", "index": false },
       ],
     },
-    { "kind": "folder", "path": "ReminderStore", "target-membership": [ "reminders" ] },
+    { "kind": "folder", "path": "ReminderStore", "target-membership": [ "reminders", "remindersTests" ] },
   ],
   "targets": [
     {
@@ -60,6 +72,35 @@
         "PRODUCT_BUNDLE_IDENTIFIER": "io.decoding.reminders",
         "PRODUCT_NAME": "$(TARGET_NAME)",
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+        "SWIFT_VERSION": "5.0",
+      },
+    }, {
+      "name": "remindersTests",
+      "id": "982C04D230D753D90083FFE4",
+      "product": "Products/remindersTests.xctest",
+      "product-type": "bundle.unit-test",
+      "dependencies": [
+        "reminders",
+      ],
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+        "resources",
+      ],
+      "package-product-members": [
+        {
+          "package": "swift-argument-parser",
+          "product-name": "ArgumentParser",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "PRODUCT_BUNDLE_IDENTIFIER": "io.decoding.reminders.tests",
+        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "NO",
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
         "SWIFT_VERSION": "5.0",
       },
