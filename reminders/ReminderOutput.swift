@@ -130,9 +130,9 @@ struct ReminderOutput {
 				guard let list = lists.first(where: { $0.id == section.listID }) else {
 					throw ReminderStoreError(detail: "a section is in a list that the result does not have")
 				}
-				return line(["section", section.name, list.name, section.id.uuidString, section.url])
+				return ListOutput.line(["section", section.name, list.name, section.id.uuidString, section.url])
 			}
-			return (header.map { [$0] } ?? []) + (try part.reminders.map { line(try row($0).fields) })
+			return (header.map { [$0] } ?? []) + (try part.reminders.map { ListOutput.line(try row($0).fields) })
 		}
 		.joined(separator: "\n")
 	}
@@ -147,7 +147,7 @@ struct ReminderOutput {
 	}
 
 	func text(_ shown: [Reminder]) throws -> String {
-		try shown.map { line(try row($0).fields) }.joined(separator: "\n")
+		try shown.map { ListOutput.line(try row($0).fields) }.joined(separator: "\n")
 	}
 
 	func rows(_ shown: [Reminder]) throws -> [some Encodable] {
@@ -165,17 +165,17 @@ struct ReminderOutput {
 	func text(_ change: ReminderChange) throws -> String {
 		switch change {
 		case .planned(let title, let list, let parent, let section, let edit):
-			line(["would create"] + (try planned(title, list, parent, section, edit)).fields)
+			ListOutput.line(["would create"] + (try planned(title, list, parent, section, edit)).fields)
 		case .created(let reminder):
-			line(["created"] + (try row(reminder)).fields)
+			ListOutput.line(["created"] + (try row(reminder)).fields)
 		case .deleted(let deleted, let dryRun):
 			try deleted
-				.map { line([dryRun ? "would delete" : "deleted"] + (try row($0)).fields) }
+				.map { ListOutput.line([dryRun ? "would delete" : "deleted"] + (try row($0)).fields) }
 				.joined(separator: "\n")
 		case .moved(let reminder, let target, let dryRun):
-			line([target == nil ? "unchanged" : dryRun ? "would move" : "moved"] + (try row(reminder, to: target, dryRun)).fields)
+			ListOutput.line([target == nil ? "unchanged" : dryRun ? "would move" : "moved"] + (try row(reminder, to: target, dryRun)).fields)
 		case .edited(let reminder, let changed, let dryRun):
-			line([changed ? dryRun ? "would edit" : "edited" : "unchanged"] + (try row(reminder)).fields)
+			ListOutput.line([changed ? dryRun ? "would edit" : "edited" : "unchanged"] + (try row(reminder)).fields)
 		case .completion(let completed, let targets, let changed, let copies, let dryRun):
 			try targets
 				.map { target in
@@ -189,7 +189,7 @@ struct ReminderOutput {
 					} else {
 						completed && !target.isCompleted ? "advanced" : "\(verb)d"
 					}
-					return line([word] + (try row(target)).fields)
+					return ListOutput.line([word] + (try row(target)).fields)
 				}
 				.joined(separator: "\n")
 		}
@@ -221,7 +221,7 @@ struct ReminderOutput {
 		]
 		let attachments = reminder.attachments.map { ["attachment", $0.id?.uuidString ?? "-", $0.name, $0.url ?? "-"] }
 		return (fields.map { [$0.0, $0.1] } + (attachments.isEmpty ? [["attachment", "-"]] : attachments))
-			.map(line)
+			.map(ListOutput.line)
 			.joined(separator: "\n")
 	}
 
@@ -297,10 +297,6 @@ struct ReminderOutput {
 			reminder: nil,
 			subtaskIDs: []
 		)
-	}
-
-	private func line(_ fields: [String]) -> String {
-		fields.map(ListOutput.singleLine).joined(separator: "\t")
 	}
 
 	private func encoded(_ value: some Encodable) throws -> String {

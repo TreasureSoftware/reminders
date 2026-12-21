@@ -76,7 +76,7 @@ enum ContainerOutput {
 	}
 
 	static func text(_ groups: [ListGroup]) -> String {
-		groups.map { line(fields(of: $0.group.name, $0)) }.joined(separator: "\n")
+		groups.map { ListOutput.line(fields(of: $0.group.name, $0)) }.joined(separator: "\n")
 	}
 
 	static func rows(_ groups: [ListGroup]) -> [some Encodable] {
@@ -88,7 +88,7 @@ enum ContainerOutput {
 	}
 
 	static func text(_ change: GroupChange) -> String {
-		line([change.kind.word(dryRun: change.dryRun)] + fields(of: change.name, change.group))
+		ListOutput.line([change.kind.word(dryRun: change.dryRun)] + fields(of: change.name, change.group))
 	}
 
 	static func json(_ change: GroupChange) throws -> String {
@@ -104,7 +104,7 @@ enum ContainerOutput {
 	static func text(_ sections: [ReminderSection], in lists: [ReminderList]) throws -> String {
 		try sections
 			.map { section in
-				line(fields(of: section.name, try list(of: section, in: lists), section))
+				ListOutput.line(fields(of: section.name, try list(of: section, in: lists), section))
 			}
 			.joined(separator: "\n")
 	}
@@ -118,7 +118,7 @@ enum ContainerOutput {
 	}
 
 	static func text(_ change: SectionChange) -> String {
-		line([change.kind.word(dryRun: change.dryRun)] + fields(of: change.name, change.list, change.section))
+		ListOutput.line([change.kind.word(dryRun: change.dryRun)] + fields(of: change.name, change.list, change.section))
 	}
 
 	static func json(_ change: SectionChange) throws -> String {
@@ -147,9 +147,5 @@ enum ContainerOutput {
 
 	private static func fields(of name: String, _ list: ReminderList, _ section: ReminderSection?) -> [String] {
 		[name, list.name, section?.id.uuidString ?? "-", section?.url ?? "-"]
-	}
-
-	private static func line(_ fields: [String]) -> String {
-		fields.map(ListOutput.singleLine).joined(separator: "\t")
 	}
 }

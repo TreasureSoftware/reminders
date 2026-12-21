@@ -47,7 +47,7 @@ enum TagOutput {
 	}
 
 	static func text(_ tags: [Tag]) -> String {
-		tags.map { line([$0.name, $0.id?.uuidString ?? "-", $0.url]) }.joined(separator: "\n")
+		tags.map { ListOutput.line([$0.name, $0.id?.uuidString ?? "-", $0.url]) }.joined(separator: "\n")
 	}
 
 	static func rows(_ tags: [Tag]) -> [some Encodable] {
@@ -65,15 +65,11 @@ enum TagOutput {
 		case .none: "unchanged"
 		}
 		let names = (change.oldName.map { [$0] } ?? []) + [change.tag.name]
-		return line([word] + names + [String(change.changedReminderCount), change.tag.url])
+		return ListOutput.line([word] + names + [String(change.changedReminderCount), change.tag.url])
 	}
 
 	static func json(_ change: TagChange) throws -> String {
 		try ListOutput.encoded(ChangeRow(change: change))
-	}
-
-	private static func line(_ fields: [String]) -> String {
-		fields.map(ListOutput.singleLine).joined(separator: "\t")
 	}
 }
 

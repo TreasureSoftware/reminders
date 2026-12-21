@@ -47,7 +47,7 @@ enum AttachmentOutput {
 	}
 
 	static func text(_ targets: [AttachmentTarget]) -> String {
-		targets.map { line(fields(of: $0)) }.joined(separator: "\n")
+		targets.map { ListOutput.line(fields(of: $0)) }.joined(separator: "\n")
 	}
 
 	static func json(_ targets: [AttachmentTarget]) throws -> String {
@@ -59,7 +59,7 @@ enum AttachmentOutput {
 		case .save: change.dryRun ? "would save" : "saved"
 		case .delete: change.dryRun ? "would delete" : "deleted"
 		}
-		return line([word] + fields(of: change.target) + (change.path.map { [$0] } ?? []))
+		return ListOutput.line([word] + fields(of: change.target) + (change.path.map { [$0] } ?? []))
 	}
 
 	static func json(_ change: AttachmentChange) throws -> String {
@@ -71,10 +71,6 @@ enum AttachmentOutput {
 	private static func fields(of target: AttachmentTarget) -> [String] {
 		let attachment = target.attachment
 		return [attachment.name, attachment.id?.uuidString ?? "-", target.reminder.id.uuidString, attachment.url ?? "-"]
-	}
-
-	private static func line(_ fields: [String]) -> String {
-		fields.map(ListOutput.singleLine).joined(separator: "\t")
 	}
 }
 

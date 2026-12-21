@@ -56,7 +56,7 @@ enum SmartListOutput {
 	}
 
 	static func text(_ smartLists: [SmartList]) -> String {
-		smartLists.map { line([$0.name, $0.id.uuidString, $0.url, summary($0.filter)]) }.joined(separator: "\n")
+		smartLists.map { ListOutput.line([$0.name, $0.id.uuidString, $0.url, summary($0.filter)]) }.joined(separator: "\n")
 	}
 
 	static func rows(_ smartLists: [SmartList]) -> [some Encodable] {
@@ -73,7 +73,7 @@ enum SmartListOutput {
 		case .delete: change.dryRun ? "would delete" : "deleted"
 		case .none: "unchanged"
 		}
-		return line([word, change.name, change.id?.uuidString ?? "-", url(of: change) ?? "-", summary(change.filter)])
+		return ListOutput.line([word, change.name, change.id?.uuidString ?? "-", url(of: change) ?? "-", summary(change.filter)])
 	}
 
 	static func json(_ change: SmartListChange) throws -> String {
@@ -90,10 +90,6 @@ enum SmartListOutput {
 		let parts = filter.tags.map { "tag=\($0)" } + (filter.isFlagged ? ["flagged"] : [])
 			+ (filter.due.map { ["due=\($0.text)"] } ?? []) + filter.listIDs.map { "list=\($0.uuidString)" }
 		return parts.joined(separator: " ")
-	}
-
-	private static func line(_ fields: [String]) -> String {
-		fields.map(ListOutput.singleLine).joined(separator: "\t")
 	}
 }
 

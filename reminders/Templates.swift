@@ -49,7 +49,7 @@ enum TemplateOutput {
 	}
 
 	static func text(_ templates: [Template]) -> String {
-		templates.map { line([$0.name, $0.id.uuidString]) }.joined(separator: "\n")
+		templates.map { ListOutput.line([$0.name, $0.id.uuidString]) }.joined(separator: "\n")
 	}
 
 	static func json(_ templates: [Template]) throws -> String {
@@ -62,7 +62,7 @@ enum TemplateOutput {
 		case .delete: change.dryRun ? "would delete" : "deleted"
 		case .none: "unchanged"
 		}
-		return line([word, change.name, change.id?.uuidString ?? "-", change.listID?.uuidString ?? "-"])
+		return ListOutput.line([word, change.name, change.id?.uuidString ?? "-", change.listID?.uuidString ?? "-"])
 	}
 
 	static func json(_ change: TemplateChange) throws -> String {
@@ -70,10 +70,6 @@ enum TemplateOutput {
 		return try ListOutput.encoded(
 			ChangeRow(change: change.kind.rawValue, dryRun: change.dryRun, listID: change.listID, template: row)
 		)
-	}
-
-	private static func line(_ fields: [String]) -> String {
-		fields.map(ListOutput.singleLine).joined(separator: "\t")
 	}
 }
 

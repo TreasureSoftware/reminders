@@ -71,7 +71,7 @@ enum ListOutput {
 		return [name, groupName, String(list?.incompleteCount ?? 0), list?.id.uuidString ?? "-", list?.url ?? "-"]
 	}
 
-	private static func line(_ fields: [String]) -> String {
+	static func line(_ fields: [String]) -> String {
 		fields.map(singleLine).joined(separator: "\t")
 	}
 
