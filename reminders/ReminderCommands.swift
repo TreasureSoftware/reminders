@@ -583,12 +583,7 @@ struct DeleteReminders: ParsableCommand {
 	@OptionGroup var output: OutputOptions
 
 	func validate() throws {
-		guard !reminders.isEmpty else {
-			throw ValidationError("delete needs the ID or the URL of one or more reminders.")
-		}
-		guard !reminders.contains(where: UsageFailure.isNumberInList) else {
-			throw ValidationError("delete needs the ID of the reminder, not its number in a list.")
-		}
+		try requireReminderIDs(reminders, for: "delete")
 	}
 
 	func run() throws {
