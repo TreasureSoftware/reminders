@@ -40,9 +40,7 @@ enum OpenTarget {
 		}
 		matches += SmartList.matches(of: reference, in: smartLists).map { ("smart list \($0.id.uuidString)", $0.url) }
 		matches += Reminder.matches(of: reference, in: reminders).map { ("reminder \($0.id.uuidString)", $0.url) }
-		if let tag = try? Tag.resolve(reference, in: tags) {
-			matches.append(("tag #\(tag.name)", tag.url))
-		}
+		matches += Tag.matches(of: reference, in: tags).map { ("tag #\($0.name)", $0.url) }
 		let labels = matches.map(\.label)
 		if let builtInURL = builtInURLs[reference] {
 			guard matches.isEmpty else { throw OpenReferenceError.ambiguous(reference, labels, builtInURL: builtInURL) }

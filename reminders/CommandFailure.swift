@@ -100,6 +100,14 @@ struct CommandFailure: Error {
 			self = .ambiguous("'\(reference)' matches \(templates.count) templates: \(matches).", hint: "Use the full ID of one template, from 'reminders templates'.")
 		case TagReferenceError.notFound(let reference):
 			self = .notFound("No tag matches '\(reference)'.", hint: "Run 'reminders tags' to see each tag with its ID and URL.")
+		case TagReferenceError.ambiguous(let reference, let tags):
+			let matches = tags.map { tag in
+				"#\(ListOutput.singleLine(tag.name))" + (tag.id.map { " (\($0.uuidString))" } ?? "")
+			}
+			self = .ambiguous(
+				"'\(reference)' matches \(tags.count) tags: \(matches.joined(separator: ", ")).",
+				hint: "Use the full ID of one tag, from 'reminders tags', or #NAME for the tag with that name."
+			)
 		case ReminderPlacementError.parentIsSubtask(let subtask):
 			self = .usage("A subtask cannot have subtasks.", hint: "Use the parent of that subtask: reminders add TITLE --parent \(subtask.parentID?.uuidString ?? "REMINDER")")
 		case ReminderPlacementError.parentInAnotherList(let list):

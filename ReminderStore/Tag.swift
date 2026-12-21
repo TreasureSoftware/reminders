@@ -47,13 +47,19 @@ struct Tag: Equatable {
 		return listing(of: listed + unlisted)
 	}
 
-	static func resolve(_ reference: String, in tags: [Tag]) throws -> Tag {
-		if let name = name(in: reference), let tag = tags.first(where: { canonical($0.name) == canonical(name) }) {
-			return tag
-		}
+	static func matches(of reference: String, in tags: [Tag]) -> [Tag] {
+		let wanted = name(in: reference).map(canonical)
 		let parsed = ObjectReference(reference, urlKind: "REMCDHashtagLabel")
-		let matches = tags.filter { $0.id.map(parsed.isPrefix) ?? false }
-		guard let match = matches.first, matches.count == 1 else { throw TagReferenceError.notFound(reference) }
+		var seen: Set<String> = []
+		return tags.filter { tag in
+			(canonical(tag.name) == wanted || tag.id.map(parsed.isPrefix) == true) && seen.insert(canonical(tag.name)).inserted
+		}
+	}
+
+	static func resolve(_ reference: String, in tags: [Tag]) throws -> Tag {
+		let matches = matches(of: reference, in: tags)
+		guard let match = matches.first else { throw TagReferenceError.notFound(reference) }
+		guard matches.count == 1 else { throw TagReferenceError.ambiguous(reference, matches) }
 		return match
 	}
 
@@ -79,6 +85,7 @@ struct Tag: Equatable {
 
 enum TagReferenceError: Error, Equatable {
 	case notFound(String)
+	case ambiguous(String, [Tag])
 }
 
 extension Reminder {
