@@ -26,12 +26,7 @@ enum ListPlacementError: Error, Equatable {
 
 extension ReminderGroup {
 	static func matches(of reference: String, in groups: [ReminderGroup]) -> [ReminderGroup] {
-		let parsed = ObjectReference(reference, urlKind: "REMCDList")
-		if parsed.isURL {
-			let id = parsed.id(inURLEndingWith: "/contents")
-			return groups.filter { $0.id == id }
-		}
-		return groups.filter { $0.name == reference || parsed.isPrefix(of: $0.id) }
+		ObjectReference.matches(of: reference, urlKind: "REMCDList", in: groups, id: \.id, name: \.name)
 	}
 
 	static func resolve(_ reference: String, in groups: [ReminderGroup]) throws -> ReminderGroup {
@@ -44,12 +39,7 @@ extension ReminderGroup {
 
 extension ReminderSection {
 	static func matches(of reference: String, in sections: [ReminderSection]) -> [ReminderSection] {
-		let parsed = ObjectReference(reference, urlKind: "REMCDListSection")
-		if parsed.isURL {
-			let id = parsed.id(inURLEndingWith: "/contents")
-			return sections.filter { $0.id == id }
-		}
-		return sections.filter { $0.name == reference || parsed.isPrefix(of: $0.id) }
+		ObjectReference.matches(of: reference, urlKind: "REMCDListSection", in: sections, id: \.id, name: \.name)
 	}
 
 	static func resolve(_ reference: String, in sections: [ReminderSection]) throws -> ReminderSection {

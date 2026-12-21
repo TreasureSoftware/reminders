@@ -12,12 +12,7 @@ struct SmartList: Equatable {
 	}
 
 	static func matches(of reference: String, in smartLists: [SmartList]) -> [SmartList] {
-		let parsed = ObjectReference(reference, urlKind: "REMCDSmartList")
-		if parsed.isURL {
-			let id = parsed.id(inURLEndingWith: "/contents")
-			return smartLists.filter { $0.id == id }
-		}
-		return smartLists.filter { $0.name == reference || parsed.isPrefix(of: $0.id) }
+		ObjectReference.matches(of: reference, urlKind: "REMCDSmartList", in: smartLists, id: \.id, name: \.name)
 	}
 
 	static func resolve(_ reference: String, in smartLists: [SmartList]) throws -> SmartList {

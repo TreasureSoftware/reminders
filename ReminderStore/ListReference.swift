@@ -18,11 +18,6 @@ extension ReminderList {
 	}
 
 	static func matches(of reference: String, in lists: [ReminderList]) -> [ReminderList] {
-		let parsed = ObjectReference(reference, urlKind: "REMCDList")
-		if parsed.isURL {
-			let id = parsed.id(inURLEndingWith: "/contents")
-			return lists.filter { $0.id == id }
-		}
-		return lists.filter { $0.name == reference || parsed.isPrefix(of: $0.id) }
+		ObjectReference.matches(of: reference, urlKind: "REMCDList", in: lists, id: \.id, name: \.name)
 	}
 }

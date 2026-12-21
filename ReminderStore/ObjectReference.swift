@@ -24,4 +24,19 @@ struct ObjectReference {
 	func isPrefix(of id: UUID) -> Bool {
 		text.count >= Self.shortestPrefix && id.uuidString.hasPrefix(text.uppercased())
 	}
+
+	static func matches<Item>(
+		of reference: String,
+		urlKind: String,
+		in items: [Item],
+		id: KeyPath<Item, UUID>,
+		name: KeyPath<Item, String>
+	) -> [Item] {
+		let parsed = ObjectReference(reference, urlKind: urlKind)
+		if parsed.isURL {
+			let urlID = parsed.id(inURLEndingWith: "/contents")
+			return items.filter { $0[keyPath: id] == urlID }
+		}
+		return items.filter { $0[keyPath: name] == reference || parsed.isPrefix(of: $0[keyPath: id]) }
+	}
 }
