@@ -2,11 +2,7 @@ import ArgumentParser
 import Foundation
 
 struct TemplateChange {
-	enum Kind: String {
-		case create, delete, none
-	}
-
-	let kind: Kind
+	let kind: ListChange.Kind
 	let dryRun: Bool
 	let id: UUID?
 	let name: String
@@ -57,12 +53,7 @@ enum TemplateOutput {
 	}
 
 	static func text(_ change: TemplateChange) -> String {
-		let word = switch change.kind {
-		case .create: change.dryRun ? "would create" : "created"
-		case .delete: change.dryRun ? "would delete" : "deleted"
-		case .none: "unchanged"
-		}
-		return ListOutput.line([word, change.name, change.id?.uuidString ?? "-", change.listID?.uuidString ?? "-"])
+		ListOutput.line([change.kind.word(dryRun: change.dryRun), change.name, change.id?.uuidString ?? "-", change.listID?.uuidString ?? "-"])
 	}
 
 	static func json(_ change: TemplateChange) throws -> String {
@@ -155,7 +146,7 @@ struct Templates: ParsableCommand {
 			return id
 		}
 
-		private func report(_ kind: TemplateChange.Kind, id: UUID?, from source: ReminderList) throws {
+		private func report(_ kind: ListChange.Kind, id: UUID?, from source: ReminderList) throws {
 			try emit(TemplateChange(kind: kind, dryRun: dryRun, id: id, name: name, listID: source.id), as: output)
 		}
 	}

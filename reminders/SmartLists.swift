@@ -2,11 +2,7 @@ import ArgumentParser
 import Foundation
 
 struct SmartListChange {
-	enum Kind: String {
-		case create, delete, none
-	}
-
-	let kind: Kind
+	let kind: ListChange.Kind
 	let dryRun: Bool
 	let id: UUID?
 	let name: String
@@ -68,12 +64,7 @@ enum SmartListOutput {
 	}
 
 	static func text(_ change: SmartListChange) -> String {
-		let word = switch change.kind {
-		case .create: change.dryRun ? "would create" : "created"
-		case .delete: change.dryRun ? "would delete" : "deleted"
-		case .none: "unchanged"
-		}
-		return ListOutput.line([word, change.name, change.id?.uuidString ?? "-", url(of: change) ?? "-", summary(change.filter)])
+		ListOutput.line([change.kind.word(dryRun: change.dryRun), change.name, change.id?.uuidString ?? "-", url(of: change) ?? "-", summary(change.filter)])
 	}
 
 	static func json(_ change: SmartListChange) throws -> String {
@@ -220,7 +211,7 @@ struct SmartLists: ParsableCommand {
 			return id
 		}
 
-		private func report(_ kind: SmartListChange.Kind, id: UUID?, _ filter: ReminderFilter?) throws {
+		private func report(_ kind: ListChange.Kind, id: UUID?, _ filter: ReminderFilter?) throws {
 			try emit(SmartListChange(kind: kind, dryRun: dryRun, id: id, name: name, filter: filter), as: output)
 		}
 	}
