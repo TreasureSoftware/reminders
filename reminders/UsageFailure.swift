@@ -18,13 +18,13 @@ enum UsageFailure {
 		let verb = line.words.first
 		if verb == "add", line.words.count > 2 {
 			return .usage(
-				"add takes one title, and --list names the list.\(absence(of: "add"))",
+				"add takes one title, and --list names the list.",
 				hint: "reminders add TITLE --list LIST"
 			)
 		}
 		if let verb, reminderVerbs.contains(verb), line.words.dropFirst().contains(where: isNumberInList) {
 			return .usage(
-				"\(verb) needs the ID of the reminder, not its number in a list.\(absence(of: verb))",
+				"\(verb) needs the ID of the reminder, not its number in a list.",
 				hint: "reminders show LIST prints each reminder with its ID."
 			)
 		}
@@ -123,10 +123,6 @@ enum UsageFailure {
 
 	private static func spelling(ofOption option: String) -> String {
 		option == "--format" ? "--format json" : option
-	}
-
-	private static func absence(of verb: String) -> String {
-		command(named: verb) == nil ? " This version does not have \(verb) yet." : ""
 	}
 
 	static func isNumberInList(_ word: String) -> Bool {
