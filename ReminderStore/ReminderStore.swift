@@ -80,16 +80,6 @@ struct ReminderStore {
 			name: "insertReminderChangeItem:adjacentToReminderChangeItem:isAfter:withParentReminderChangeItem:",
 			result: .nothing
 		)
-
-		static let all = [
-			accounts, defaultAccount, lists, reminders, listStorage, listID, listName, listIsGroup, listParentID, sublistContext,
-			sublists, reminderStorage, reminderIsCompleted, uuid, saveRequest, author, accountChange, listChange, newList,
-			changeStorage, removeList, save, reminderID, reminderTitle, reminderListID, reminderParentID, reminderCreation,
-			reminderChange, newReminder, subtaskContext, newSubtask, reminderChangeStorage, removeReminder, groupContext,
-			newGroup, placeList, setListName, smartLists, sections, sectionStorage, sectionID, sectionName, sectionsView,
-			sectionOfReminder, sectionsContext, newSection, sectionChange, sectionChangeStorage, setSectionName,
-			removeSection, membership, memberships, setMemberships, placeReminder,
-		]
 	}
 
 	struct StoredList {
@@ -120,13 +110,6 @@ struct ReminderStore {
 			throw ReminderStoreError(detail: "this version of macOS does not have ReminderKit")
 		}
 		store = type.init()
-	}
-
-	static func unavailableCalls() -> [String] {
-		_ = loadFramework()
-		let calls = Methods.all + FieldMethods.all + AttachmentMethods.all + TagMethods.all + SmartListMethods.every
-			+ TemplateMethods.every
-		return calls.filter { !$0.isAvailable }.map(\.description)
 	}
 
 	func lists() throws -> [ReminderList] {

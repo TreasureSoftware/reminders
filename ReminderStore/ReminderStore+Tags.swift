@@ -23,8 +23,6 @@ extension ReminderStore {
 			result: .object
 		)
 		static let remove = PrivateMethod(className: "REMReminderHashtagContextChangeItem", name: "removeHashtag:", result: .nothing)
-
-		static let all = [allLabels, perform, resultData, context, hashtags, name, changeContext, add, remove]
 	}
 
 	private static var userTagType: Int { 1 }

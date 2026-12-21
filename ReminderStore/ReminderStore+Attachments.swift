@@ -17,8 +17,6 @@ extension ReminderStore {
 			name: "removeAttachment:",
 			result: .nothing
 		)
-
-		static let all = [files, objectID, entityName, fileURL, fileSize, addImage, remove]
 	}
 
 	func attachments(of object: NSObject) throws -> [Attachment] {

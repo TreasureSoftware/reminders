@@ -66,14 +66,6 @@ extension ReminderStore {
 			name: "initWithStructuredLocation:proximity:",
 			result: .object
 		)
-
-		static let all = [
-			notes, priority, flagged, due, allDay, rules, alarms, attachments, links, linkURL, frequency, interval, ruleEnd,
-			trigger, triggerDate, triggerPlace, proximity, placeTitle, latitude, longitude, radius, setTitle, setNotes,
-			setCompleted, setPriority, flaggedChange, setFlagged, setDue, setDueWithAlarm, removeRules, addRule,
-			attachmentChange, setLink, removeLinks, addAlarm, removeAlarm, newPlace, setLatitude, setLongitude, setRadius,
-			newPlaceTrigger,
-		] + ruleDetails
 	}
 
 	private static var proximities: [Int: LocationAlert.Proximity] { [1: .arriving, 2: .leaving] }

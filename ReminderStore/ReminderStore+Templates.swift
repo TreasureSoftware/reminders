@@ -26,11 +26,6 @@ enum TemplateMethods {
 	static let changeStorage = PrivateMethod(className: "REMTemplateChangeItem", name: "storage", result: .object)
 	static let remove = PrivateMethod(className: "REMTemplateChangeItem", name: "removeFromParentAccount", result: .nothing)
 	static let newList = PrivateMethod(className: "REMSaveRequest", name: "addListUsingTemplate:toAccountChangeItem:", result: .object)
-
-	static let every = [
-		accountID, enumeration, perform, storages, id, name, fetch, configuration, create, change, changeStorage, remove,
-		newList,
-	]
 }
 
 extension ReminderStore {

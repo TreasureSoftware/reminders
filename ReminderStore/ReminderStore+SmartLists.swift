@@ -21,8 +21,6 @@ extension ReminderStore {
 			name: "removeFromParentWithAccountChangeItem:",
 			result: .nothing
 		)
-
-		static let every = [all, storage, account, id, name, filter, setFilter, newID, create, change, remove]
 	}
 
 	func smartLists() throws -> [SmartList] {
