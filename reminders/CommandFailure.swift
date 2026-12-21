@@ -19,173 +19,130 @@ struct CommandFailure: Error {
 		CommandFailure(code: "usage", exitCode: 1, message: message, hint: hint)
 	}
 
+	static func notFound(_ message: String, hint: String) -> CommandFailure {
+		CommandFailure(code: "not-found", exitCode: 1, message: message, hint: hint)
+	}
+
+	static func ambiguous(_ message: String, hint: String) -> CommandFailure {
+		CommandFailure(code: "ambiguous", exitCode: 1, message: message, hint: hint)
+	}
+
 	init(_ error: any Error) {
 		switch error {
 		case let failure as CommandFailure:
 			self = failure
 		case ListReferenceError.notFound(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No list matches '\(reference)'."
-			hint = "Run 'reminders lists' to see each list with its ID and URL."
+			self = .notFound("No list matches '\(reference)'.", hint: "Run 'reminders lists' to see each list with its ID and URL.")
 		case ListReferenceError.ambiguous(let reference, let lists):
-			code = "ambiguous"
-			exitCode = 1
 			let matches = lists.map { list in
 				list.id.uuidString + (list.group.map { " (group \(ListOutput.singleLine($0.name)))" } ?? "")
 			}
-			message = "'\(reference)' matches \(lists.count) lists: \(matches.joined(separator: ", "))."
-			hint = "Use the full ID or the URL of one list, from 'reminders lists'."
+			self = .ambiguous(
+				"'\(reference)' matches \(lists.count) lists: \(matches.joined(separator: ", ")).",
+				hint: "Use the full ID or the URL of one list, from 'reminders lists'."
+			)
 		case OpenReferenceError.notFound(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No object or built-in list matches '\(reference)'."
-			hint = "Run 'reminders lists', 'groups', 'sections', 'smart-lists', 'tags' or 'show LIST' to see each ID and URL."
+			self = .notFound(
+				"No object or built-in list matches '\(reference)'.",
+				hint: "Run 'reminders lists', 'groups', 'sections', 'smart-lists', 'tags' or 'show LIST' to see each ID and URL."
+			)
 		case OpenReferenceError.ambiguous(let reference, let matches, let builtInURL):
-			code = "ambiguous"
-			exitCode = 1
 			let found = ListOutput.singleLine(matches.joined(separator: ", "))
-			message = "'\(reference)' matches \(builtInURL == nil ? "" : "a built-in list and ")\(found)."
-			hint = builtInURL.map { "Use \($0) for the built-in list, or the full ID of the other one." }
-				?? "Use the full ID or the URL of one of them, or #NAME for a tag."
+			self = .ambiguous(
+				"'\(reference)' matches \(builtInURL == nil ? "" : "a built-in list and ")\(found).",
+				hint: builtInURL.map { "Use \($0) for the built-in list, or the full ID of the other one." }
+					?? "Use the full ID or the URL of one of them, or #NAME for a tag."
+			)
 		case ReminderReferenceError.notFound(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No reminder matches '\(reference)'."
-			hint = "Run 'reminders show LIST' to see each reminder with its ID and URL."
+			self = .notFound("No reminder matches '\(reference)'.", hint: "Run 'reminders show LIST' to see each reminder with its ID and URL.")
 		case ReminderReferenceError.noListOrReminder(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No list, smart list or reminder matches '\(reference)'."
-			hint = "Run 'reminders lists' or 'reminders smart-lists' to see each one, and 'reminders show LIST' to see each reminder."
+			self = .notFound(
+				"No list, smart list or reminder matches '\(reference)'.",
+				hint: "Run 'reminders lists' or 'reminders smart-lists' to see each one, and 'reminders show LIST' to see each reminder."
+			)
 		case ReminderReferenceError.ambiguous(let reference, let reminders):
-			code = "ambiguous"
-			exitCode = 1
 			let matches = reminders.map(\.id.uuidString).joined(separator: ", ")
-			message = "'\(reference)' matches \(reminders.count) reminders: \(matches)."
-			hint = "Use the full ID or the URL of one reminder, from 'reminders show LIST'."
+			self = .ambiguous(
+				"'\(reference)' matches \(reminders.count) reminders: \(matches).",
+				hint: "Use the full ID or the URL of one reminder, from 'reminders show LIST'."
+			)
 		case ReminderReferenceError.ambiguousListOrReminder(let reference, let ids):
-			code = "ambiguous"
-			exitCode = 1
 			let matches = ids.map(\.uuidString).joined(separator: ", ")
-			message = "'\(reference)' matches more than one list, smart list or reminder: \(matches)."
-			hint = "Use the full ID or the URL of one of them."
+			self = .ambiguous(
+				"'\(reference)' matches more than one list, smart list or reminder: \(matches).",
+				hint: "Use the full ID or the URL of one of them."
+			)
 		case ReminderReferenceError.ambiguousWithBuiltIn(let reference, let builtIn, let ids):
-			code = "ambiguous"
-			exitCode = 1
 			let matches = ids.map(\.uuidString).joined(separator: ", ")
-			message = "'\(reference)' is a built-in list and also matches: \(matches)."
-			hint = "Use \(builtIn.url) for the built-in list, or the full ID of the other one."
+			self = .ambiguous(
+				"'\(reference)' is a built-in list and also matches: \(matches).",
+				hint: "Use \(builtIn.url) for the built-in list, or the full ID of the other one."
+			)
 		case SmartListReferenceError.notFound(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No smart list matches '\(reference)'."
-			hint = "Run 'reminders smart-lists' to see each smart list with its ID and URL."
+			self = .notFound("No smart list matches '\(reference)'.", hint: "Run 'reminders smart-lists' to see each smart list with its ID and URL.")
 		case SmartListReferenceError.ambiguous(let reference, let smartLists):
-			code = "ambiguous"
-			exitCode = 1
 			let matches = smartLists.map(\.id.uuidString).joined(separator: ", ")
-			message = "'\(reference)' matches \(smartLists.count) smart lists: \(matches)."
-			hint = "Use the full ID or the URL of one smart list, from 'reminders smart-lists'."
+			self = .ambiguous(
+				"'\(reference)' matches \(smartLists.count) smart lists: \(matches).",
+				hint: "Use the full ID or the URL of one smart list, from 'reminders smart-lists'."
+			)
 		case SmartListError.unreadableFilter(let smartList):
 			code = "unsupported-filter"
 			exitCode = 4
 			message = "reminders cannot read a filter of the smart list '\(ListOutput.singleLine(smartList.name))'."
 			hint = "Open it in Reminders: \(smartList.url)"
 		case SmartListError.nameTaken(let smartList):
-			code = "usage"
-			exitCode = 1
-			message = "A smart list with this name exists with another filter. Nothing was changed."
-			hint = "reminders smart-lists delete \(smartList.id.uuidString) --dry-run, or use another name."
+			self = .usage("A smart list with this name exists with another filter. Nothing was changed.", hint: "reminders smart-lists delete \(smartList.id.uuidString) --dry-run, or use another name.")
 		case TemplateReferenceError.notFound(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No template matches '\(reference)'."
-			hint = "Run 'reminders templates' to see each template with its ID."
+			self = .notFound("No template matches '\(reference)'.", hint: "Run 'reminders templates' to see each template with its ID.")
 		case TemplateReferenceError.ambiguous(let reference, let templates):
-			code = "ambiguous"
-			exitCode = 1
 			let matches = templates.map(\.id.uuidString).joined(separator: ", ")
-			message = "'\(reference)' matches \(templates.count) templates: \(matches)."
-			hint = "Use the full ID of one template, from 'reminders templates'."
+			self = .ambiguous("'\(reference)' matches \(templates.count) templates: \(matches).", hint: "Use the full ID of one template, from 'reminders templates'.")
 		case TagReferenceError.notFound(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No tag matches '\(reference)'."
-			hint = "Run 'reminders tags' to see each tag with its ID and URL."
+			self = .notFound("No tag matches '\(reference)'.", hint: "Run 'reminders tags' to see each tag with its ID and URL.")
 		case ReminderPlacementError.parentIsSubtask(let subtask):
-			code = "usage"
-			exitCode = 1
-			message = "A subtask cannot have subtasks."
-			hint = "Use the parent of that subtask: reminders add TITLE --parent \(subtask.parentID?.uuidString ?? "REMINDER")"
+			self = .usage("A subtask cannot have subtasks.", hint: "Use the parent of that subtask: reminders add TITLE --parent \(subtask.parentID?.uuidString ?? "REMINDER")")
 		case ReminderPlacementError.parentInAnotherList(let list):
-			code = "usage"
-			exitCode = 1
-			message = "The parent is in the list '\(ListOutput.singleLine(list.name))', not in the list that --list names."
-			hint = "Leave out --list: a subtask goes into the list of its parent."
+			self = .usage(
+				"The parent is in the list '\(ListOutput.singleLine(list.name))', not in the list that --list names.",
+				hint: "Leave out --list: a subtask goes into the list of its parent."
+			)
 		case ReminderPlacementError.sectionInAnotherList(let list):
-			code = "usage"
-			exitCode = 1
-			message = "The section is in the list '\(ListOutput.singleLine(list.name))'."
-			hint = "Name that list: --list \(list.id.uuidString)"
+			self = .usage("The section is in the list '\(ListOutput.singleLine(list.name))'.", hint: "Name that list: --list \(list.id.uuidString)")
 		case ReminderPlacementError.parentIsItself:
-			code = "usage"
-			exitCode = 1
-			message = "A reminder cannot be its own subtask."
-			hint = "Name another reminder with --parent, from 'reminders show LIST'."
+			self = .usage("A reminder cannot be its own subtask.", hint: "Name another reminder with --parent, from 'reminders show LIST'.")
 		case ReminderPlacementError.parentHasSubtasks(let reminder):
-			code = "usage"
-			exitCode = 1
-			message = "A subtask cannot have subtasks, and this reminder has subtasks."
-			hint = "Move its subtasks first. 'reminders show \(reminder.id.uuidString)' prints the reminder."
+			self = .usage(
+				"A subtask cannot have subtasks, and this reminder has subtasks.",
+				hint: "Move its subtasks first. 'reminders show \(reminder.id.uuidString)' prints the reminder."
+			)
 		case ReminderEditError.repeatNeedsDueDate:
-			code = "usage"
-			exitCode = 1
-			message = "A repeat rule needs a due date."
-			hint = "Set the due date in the same command: --due YYYY-MM-DD"
+			self = .usage("A repeat rule needs a due date.", hint: "Set the due date in the same command: --due YYYY-MM-DD")
 		case ReminderEditError.dueDateNeededByRepeat:
-			code = "usage"
-			exitCode = 1
-			message = "The reminder repeats, and a repeat rule needs a due date."
-			hint = "Remove the repeat rule also: --no-due --no-repeat"
+			self = .usage("The reminder repeats, and a repeat rule needs a due date.", hint: "Remove the repeat rule also: --no-due --no-repeat")
 		case ContainerReferenceError.groupNotFound(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No group matches '\(reference)'."
-			hint = "Run 'reminders groups' to see each group with its ID and URL."
+			self = .notFound("No group matches '\(reference)'.", hint: "Run 'reminders groups' to see each group with its ID and URL.")
 		case ContainerReferenceError.sectionNotFound(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No section matches '\(reference)'."
-			hint = "Run 'reminders sections' to see each section with its ID and URL."
+			self = .notFound("No section matches '\(reference)'.", hint: "Run 'reminders sections' to see each section with its ID and URL.")
 		case ContainerReferenceError.ambiguousGroup(let reference, let groups):
-			code = "ambiguous"
-			exitCode = 1
 			let matches = groups.map(\.id.uuidString).joined(separator: ", ")
-			message = "'\(reference)' matches \(groups.count) groups: \(matches)."
-			hint = "Use the full ID or the URL of one group, from 'reminders groups'."
+			self = .ambiguous("'\(reference)' matches \(groups.count) groups: \(matches).", hint: "Use the full ID or the URL of one group, from 'reminders groups'.")
 		case ContainerReferenceError.ambiguousSection(let reference, let sections):
-			code = "ambiguous"
-			exitCode = 1
 			let matches = sections.map(\.id.uuidString).joined(separator: ", ")
-			message = "'\(reference)' matches \(sections.count) sections: \(matches)."
-			hint = "Use the full ID or the URL of one section, from 'reminders sections'."
+			self = .ambiguous("'\(reference)' matches \(sections.count) sections: \(matches).", hint: "Use the full ID or the URL of one section, from 'reminders sections'.")
 		case ListPlacementError.inAnotherGroup(let list, let group):
-			code = "usage"
-			exitCode = 1
-			message = "The list '\(ListOutput.singleLine(list.name))' exists and is not in the group '\(ListOutput.singleLine(group.name))'. Nothing was changed."
-			hint = "reminders lists edit \(list.id.uuidString) --group \(group.id.uuidString)"
+			self = .usage(
+				"The list '\(ListOutput.singleLine(list.name))' exists and is not in the group '\(ListOutput.singleLine(group.name))'. Nothing was changed.",
+				hint: "reminders lists edit \(list.id.uuidString) --group \(group.id.uuidString)"
+			)
 		case AttachmentReferenceError.notFound(let reference):
-			code = "not-found"
-			exitCode = 1
-			message = "No attachment matches '\(reference)'."
-			hint = "Run 'reminders attachments' to see each attachment with its ID and URL."
+			self = .notFound("No attachment matches '\(reference)'.", hint: "Run 'reminders attachments' to see each attachment with its ID and URL.")
 		case AttachmentReferenceError.ambiguous(let reference, let ids):
-			code = "ambiguous"
-			exitCode = 1
 			let matches = ids.map(\.uuidString).joined(separator: ", ")
-			message = "'\(reference)' matches \(ids.count) attachments: \(matches)."
-			hint = "Use the full ID or the URL of one attachment, from 'reminders attachments'."
+			self = .ambiguous(
+				"'\(reference)' matches \(ids.count) attachments: \(matches).",
+				hint: "Use the full ID or the URL of one attachment, from 'reminders attachments'."
+			)
 		case let failure as ImageFileError:
 			self = Self.inputImage(failure)
 		case let failure as AttachmentFileError:
@@ -216,10 +173,10 @@ struct CommandFailure: Error {
 			message = "reminders is not allowed to read the clipboard."
 			hint = "Allow reminders in System Settings > Privacy & Security > Paste from Other Apps, then run the command again."
 		case SelectionError.noReminderSelected:
-			code = "not-found"
-			exitCode = 1
-			message = "No reminder is selected in Reminders."
-			hint = "Click one reminder in Reminders, outside its title, so that the reminder list has the focus, then run 'reminders selection' again."
+			self = .notFound(
+				"No reminder is selected in Reminders.",
+				hint: "Click one reminder in Reminders, outside its title, so that the reminder list has the focus, then run 'reminders selection' again."
+			)
 		case SelectionError.screenLocked:
 			code = "reminders-error"
 			exitCode = 4
@@ -231,10 +188,7 @@ struct CommandFailure: Error {
 			message = "The clipboard changed, but not by a copy of a reminder, so it was left as it is."
 			hint = "Run 'reminders selection' again. If you need your earlier content, copy it again."
 		case SelectionError.severalReminders(let count):
-			code = "ambiguous"
-			exitCode = 1
-			message = "\(count) reminders are selected in Reminders."
-			hint = "Select only one reminder, then run 'reminders selection' again."
+			self = .ambiguous("\(count) reminders are selected in Reminders.", hint: "Select only one reminder, then run 'reminders selection' again.")
 		case SelectionError.clipboardNotSaveable:
 			code = "clipboard-not-safe"
 			exitCode = 4
@@ -272,10 +226,8 @@ struct CommandFailure: Error {
 	private static func inputImage(_ error: ImageFileError) -> CommandFailure {
 		switch error {
 		case .missing(let path):
-			CommandFailure(
-				code: "not-found",
-				exitCode: 1,
-				message: "No file is at '\(path)', so nothing was changed.",
+			notFound(
+				"No file is at '\(path)', so nothing was changed.",
 				hint: "Give --attach the path of an image file."
 			)
 		case .notAnImage(let path):
@@ -317,10 +269,8 @@ struct CommandFailure: Error {
 				hint: "Open the reminder in Reminders, wait until the image shows, then run the command again."
 			)
 		case .folderMissing(let path):
-			CommandFailure(
-				code: "not-found",
-				exitCode: 1,
-				message: "No folder is at '\(path)', so nothing was saved.",
+			notFound(
+				"No folder is at '\(path)', so nothing was saved.",
 				hint: "Create the folder, then run the command again."
 			)
 		case .notAFolder(let path):
