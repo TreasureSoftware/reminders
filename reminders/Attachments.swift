@@ -97,10 +97,7 @@ struct Attachments: ParsableCommand {
 		func run() throws {
 			try output.reporting {
 				let targets = Attachment.targets(in: try connect().reminders())
-				let text = output.wantsJSON ? try AttachmentOutput.json(targets) : AttachmentOutput.text(targets)
-				if !text.isEmpty {
-					print(text)
-				}
+				try output.printUnlessEmpty(json: AttachmentOutput.json(targets), text: AttachmentOutput.text(targets))
 			}
 		}
 	}

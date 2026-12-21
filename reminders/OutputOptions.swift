@@ -21,5 +21,12 @@ struct OutputOptions: ParsableArguments {
 		}
 	}
 
+	func printUnlessEmpty(json: @autoclosure () throws -> String, text: @autoclosure () throws -> String) throws {
+		let shown = wantsJSON ? try json() : try text()
+		if !shown.isEmpty {
+			print(shown)
+		}
+	}
+
 	var wantsJSON: Bool { json || format == .json || CommandWords.current.wantsJSON }
 }

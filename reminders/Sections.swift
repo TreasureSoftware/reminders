@@ -44,12 +44,10 @@ struct Sections: ParsableCommand {
 				let named = try list.map { try ReminderList.resolve($0, in: lists) }
 				let all = try store.sections()
 				let sections = (named.map { [$0] } ?? lists).flatMap { list in all.filter { $0.listID == list.id } }
-				let text = output.wantsJSON
-					? try ContainerOutput.json(sections, in: lists)
-					: try ContainerOutput.text(sections, in: lists)
-				if !text.isEmpty {
-					print(text)
-				}
+				try output.printUnlessEmpty(
+					json: ContainerOutput.json(sections, in: lists),
+					text: ContainerOutput.text(sections, in: lists)
+				)
 			}
 		}
 	}

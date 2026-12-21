@@ -12,10 +12,7 @@ struct Lists: ParsableCommand {
 	func run() throws {
 		try output.reporting {
 			let lists = try Self.read(from: connect())
-			let text = output.wantsJSON ? try ListOutput.json(lists) : ListOutput.text(lists)
-			if !text.isEmpty {
-				print(text)
-			}
+			try output.printUnlessEmpty(json: ListOutput.json(lists), text: ListOutput.text(lists))
 		}
 	}
 

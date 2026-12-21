@@ -124,10 +124,7 @@ struct SmartLists: ParsableCommand {
 		func run() throws {
 			try output.reporting {
 				let smartLists = try connect().smartLists()
-				let text = output.wantsJSON ? try SmartListOutput.json(smartLists) : SmartListOutput.text(smartLists)
-				if !text.isEmpty {
-					print(text)
-				}
+				try output.printUnlessEmpty(json: SmartListOutput.json(smartLists), text: SmartListOutput.text(smartLists))
 			}
 		}
 	}

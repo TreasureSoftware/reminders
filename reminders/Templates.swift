@@ -98,10 +98,7 @@ struct Templates: ParsableCommand {
 		func run() throws {
 			try output.reporting {
 				let templates = try connect().templates()
-				let text = output.wantsJSON ? try TemplateOutput.json(templates) : TemplateOutput.text(templates)
-				if !text.isEmpty {
-					print(text)
-				}
+				try output.printUnlessEmpty(json: TemplateOutput.json(templates), text: TemplateOutput.text(templates))
 			}
 		}
 	}

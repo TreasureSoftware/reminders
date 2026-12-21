@@ -150,10 +150,7 @@ struct Show: ParsableCommand {
 	}
 
 	private func emit(_ parts: [ListSectionLayout.Part], by shown: ReminderOutput) throws {
-		let text = output.wantsJSON ? try shown.json(parts) : try shown.text(parts)
-		if !text.isEmpty {
-			print(text)
-		}
+		try output.printUnlessEmpty(json: shown.json(parts), text: shown.text(parts))
 	}
 }
 

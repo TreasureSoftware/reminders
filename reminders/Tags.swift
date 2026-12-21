@@ -112,10 +112,7 @@ struct Tags: ParsableCommand {
 		func run() throws {
 			try output.reporting {
 				let tags = try connect().tags()
-				let text = output.wantsJSON ? try TagOutput.json(tags) : TagOutput.text(tags)
-				if !text.isEmpty {
-					print(text)
-				}
+				try output.printUnlessEmpty(json: TagOutput.json(tags), text: TagOutput.text(tags))
 			}
 		}
 	}

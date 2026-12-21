@@ -21,10 +21,7 @@ struct Groups: ParsableCommand {
 	func run() throws {
 		try output.reporting {
 			let groups = try connect().groups()
-			let text = output.wantsJSON ? try ContainerOutput.json(groups) : ContainerOutput.text(groups)
-			if !text.isEmpty {
-				print(text)
-			}
+			try output.printUnlessEmpty(json: ContainerOutput.json(groups), text: ContainerOutput.text(groups))
 		}
 	}
 
