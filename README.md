@@ -45,8 +45,6 @@ xcodebuild -project reminders.xcodeproj -scheme reminders -configuration Release
 
 The binary is `DerivedData/Build/Products/Release/reminders`. It is one file with no app bundle. Copy it to a folder on your `PATH`.
 
-The `reminders` scheme runs the offline tests. CAUTION: Do not run the `reminders-live` scheme on data that you cannot lose. It writes test objects to your real Reminders data.
-
 ## Permissions
 
 The permissions belong to `reminders` itself, not to your terminal app.
