@@ -59,7 +59,7 @@ struct ClipboardCopy {
 			try outcome.get()
 			return copies
 		}
-		guard !copies.isEmpty else { throw SelectionError.noReminderSelected }
+		guard !copies.isEmpty else { throw SelectionError.copyNotReceived }
 		return try CopiedReminders.ids(in: copies)
 	}
 

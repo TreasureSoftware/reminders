@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import Testing
 
 private let first = UUID(uuidString: "11111111-1111-1111-1111-111111111111")!
@@ -95,13 +94,13 @@ struct SelectionClipboardTests {
 	}
 
 	@Test(arguments: EarlierContent.allCases)
-	func aSelectionThatCopiesNothingIsNoReminderAndWritesNothing(_ earlier: EarlierContent) throws {
+	func aSelectionThatCopiesNothingIsACopyThatDidNotArriveAndWritesNothing(_ earlier: EarlierContent) throws {
 		let pasteboard = NSPasteboard.withUniqueName()
 		defer { pasteboard.releaseGlobally() }
 		replace(pasteboard, with: try earlier.items())
 		let count = pasteboard.changeCount
 
-		#expect(throws: SelectionError.noReminderSelected) {
+		#expect(throws: SelectionError.copyNotReceived) {
 			try clipboard(pasteboard).reminderIDs {}
 		}
 		#expect(pasteboard.changeCount == count)
@@ -296,14 +295,6 @@ struct SelectionReadingTests {
 		}
 	}
 
-	@Test func theCopyIsOneCommandCWithNoOtherModifier() throws {
-		let events = try AXNode.copyEvents()
-
-		#expect(events.map(\.type) == [.keyDown, .keyUp])
-		#expect(events.allSatisfy { $0.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_ANSI_C) })
-		#expect(events.allSatisfy { $0.flags.intersection([.maskCommand, .maskShift, .maskControl, .maskAlternate]) == .maskCommand })
-	}
-
 	@Test func oneCopiedIDNamesTheSelectedReminder() throws {
 		let reminders = [first, second].map {
 			Reminder(id: $0, title: "synthetic", listID: UUID(), parentID: nil, isCompleted: false, created: .distantPast)
@@ -327,6 +318,7 @@ struct SelectionReadingTests {
 		(.clipboardNotRestored, "clipboard-not-restored", 4, "Copy it again"),
 		(.unreadableCopy, "reminders-error", 4, "Reminders"),
 		(.copyNotSent, "reminders-error", 4, "Reminders"),
+		(.copyNotReceived, "reminders-error", 4, "Reminders"),
 		(.screenLocked, "reminders-error", 4, "Unlock the screen"),
 		(.clipboardChanged, "clipboard-changed", 4, "copy it again"),
 	])

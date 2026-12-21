@@ -233,7 +233,7 @@ struct SelectionTargetTests {
 		let run = Run()
 		run.delivers = false
 
-		#expect(throws: SelectionError.noReminderSelected) { try run.reader().reminderIDs() }
+		#expect(throws: SelectionError.copyNotReceived) { try run.reader().reminderIDs() }
 		#expect(run.presses == 1)
 		#expect(run.posts == 0)
 		#expect(run.pasteboard.changeCount == run.count)

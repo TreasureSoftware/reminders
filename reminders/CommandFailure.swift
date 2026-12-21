@@ -255,6 +255,11 @@ struct CommandFailure: Error {
 			exitCode = 4
 			message = "The Copy command could not be sent to Reminders."
 			hint = "Run the command again. If it fails again, quit Reminders and open it again."
+		case SelectionError.copyNotReceived:
+			code = "reminders-error"
+			exitCode = 4
+			message = "The Copy did not reach Reminders, so nothing was copied."
+			hint = "Run 'reminders selection' again. If it fails again, quit Reminders and open it again."
 		default:
 			code = "reminders-error"
 			exitCode = 4

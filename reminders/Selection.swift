@@ -9,6 +9,7 @@ enum SelectionError: Error, Equatable {
 	case clipboardNotRestored
 	case unreadableCopy
 	case copyNotSent
+	case copyNotReceived
 	case screenLocked
 	case clipboardChanged
 }

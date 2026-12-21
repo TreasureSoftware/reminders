@@ -1,6 +1,5 @@
 import AppKit
 import ApplicationServices
-import Carbon.HIToolbox
 
 protocol AccessibilityNode: Equatable {
 	var role: String? { get }
@@ -70,16 +69,6 @@ struct AXNode: AccessibilityNode {
 		CFEqual(left.element, right.element)
 	}
 
-	static func copyEvents() throws -> [CGEvent] {
-		try [true, false].map { isDown in
-			guard let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_C), keyDown: isDown) else {
-				throw SelectionError.copyNotSent
-			}
-			event.flags = .maskCommand
-			return event
-		}
-	}
-
 	func enabledCopyMenuItem() -> AXNode? {
 		let items = (node(kAXMenuBarAttribute)?.children ?? []).flatMap(\.children).flatMap(\.children)
 		return items.first { item in
@@ -107,9 +96,9 @@ struct AXNode: AccessibilityNode {
 extension RemindersWindow where Node == AXNode {
 	static func ofRunningReminders() -> RemindersWindow? {
 		let running = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.reminders")
-		guard let process = running.first?.processIdentifier else { return nil }
+		guard let reminders = running.first else { return nil }
 		AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 2)
-		let application = AXNode(element: AXUIElementCreateApplication(process))
+		let application = AXNode(element: AXUIElementCreateApplication(reminders.processIdentifier))
 		return RemindersWindow(
 			focus: { (application.node(kAXFocusedUIElementAttribute), application.node(kAXFocusedWindowAttribute)) },
 			copyMenuItem: {
@@ -117,8 +106,29 @@ extension RemindersWindow where Node == AXNode {
 					{ _ = AXUIElementPerformAction(item.element, kAXPressAction as CFString) }
 				}
 			},
-			postCopy: { try AXNode.copyEvents().forEach { $0.postToPid(process) } }
+			postCopy: {
+				let earlier = NSWorkspace.shared.frontmostApplication
+				defer { earlier.map(bringToFront) }
+				bringToFront(reminders)
+				let end = ProcessInfo.processInfo.systemUptime + 2
+				var item = application.enabledCopyMenuItem()
+				while item == nil && ProcessInfo.processInfo.systemUptime < end {
+					Thread.sleep(forTimeInterval: 0.01)
+					item = application.enabledCopyMenuItem()
+				}
+				guard let item else { throw SelectionError.copyNotSent }
+				_ = AXUIElementPerformAction(item.element, kAXPressAction as CFString)
+			}
 		)
+	}
+
+	private static func bringToFront(_ app: NSRunningApplication) {
+		guard let url = app.bundleURL else { return }
+		let configuration = NSWorkspace.OpenConfiguration()
+		configuration.activates = true
+		let done = DispatchSemaphore(value: 0)
+		NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, _ in done.signal() }
+		_ = done.wait(timeout: .now() + 1)
 	}
 }
 
