@@ -59,6 +59,13 @@ struct Reminder: Equatable {
 			&& tags == other.tags && hasTheAttachments(of: other)
 	}
 
+	func isCompletedCopy(of original: Reminder) -> Bool {
+		isCompleted && repeatRule == nil && listID == original.listID && parentID == original.parentID
+			&& title == original.title && notes == original.notes && link == original.link && priority == original.priority
+			&& isFlagged == original.isFlagged && due == original.due && location == original.location
+			&& tags == original.tags
+	}
+
 	private func hasTheAttachments(of other: Reminder) -> Bool {
 		let kept = Set(other.attachments.compactMap(\.id))
 		let added = attachments.filter { !($0.id.map(kept.contains) ?? false) }
@@ -104,7 +111,7 @@ struct Completion: Equatable {
 			guard let now = after.first(where: { $0.id == target.id }) else { return nil }
 			reminders.append(now)
 			if completed, !target.isCompleted, target.repeatRule != nil, !now.isCompleted {
-				let index = added.firstIndex { $0.title == target.title && $0.listID == target.listID && $0.due == target.due }
+				let index = added.firstIndex { $0.isCompletedCopy(of: target) }
 				guard now.due != target.due, let index else { return nil }
 				let copy = added.remove(at: index)
 				reminders.append(copy)
