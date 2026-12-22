@@ -56,9 +56,18 @@ On another Mac, give your own identity and team. This command lists the identiti
 security find-identity -v -p codesigning
 ```
 
-Then add `CODE_SIGN_IDENTITY=YOUR-IDENTITY-HASH DEVELOPMENT_TEAM=YOUR-TEAM-ID` before `build`.
+Then add `CODE_SIGN_IDENTITY=YOUR-IDENTITY-HASH DEVELOPMENT_TEAM=YOUR-TEAM-ID` before `build`. The binary is `DerivedData/Build/Products/Debug/reminders`.
 
-The binary is `DerivedData/Build/Products/Debug/reminders`. It is one file with no app bundle. Copy it to a folder on your `PATH`.
+Build a tool to install, with your own identity and team:
+
+```sh
+xcodebuild -project reminders.xcodeproj -scheme reminders -configuration Release \
+	-derivedDataPath DerivedData \
+	CODE_SIGN_IDENTITY=YOUR-IDENTITY-HASH DEVELOPMENT_TEAM=YOUR-TEAM-ID \
+	build
+```
+
+The binary is `DerivedData/Build/Products/Release/reminders`. It is one file with no app bundle. Copy it to a folder on your `PATH`.
 
 The `reminders` scheme runs the offline tests. They never touch your Reminders data.
 
