@@ -19,6 +19,10 @@ enum BuiltTool {
 		Bundle(for: BundleLocator.self).bundleURL.deletingLastPathComponent().appending(path: "reminders")
 	}
 
+	static var projectVersion: String? {
+		Bundle(for: BundleLocator.self).object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+	}
+
 	static func run(
 		_ arguments: [String],
 		executable: URL = url,

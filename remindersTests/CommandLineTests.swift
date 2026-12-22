@@ -48,11 +48,22 @@ struct CommandLineTests {
 		#expect(run.errorOutput.contains("reminders lists"), "\(run.errorOutput)")
 	}
 
+	@Test func printsTheVersionOfTheProject() throws {
+		let version = try #require(BuiltTool.projectVersion)
+
+		let run = try BuiltTool.run(["--version"])
+
+		#expect(run.status == 0, "\(run.errorOutput)")
+		#expect(run.output == "\(version)\n")
+		#expect(run.errorOutput.isEmpty)
+	}
+
 	@Test(arguments: [
 		(["lists", "--jsn"], "--json"),
 		(["lists", "--fromat", "json"], "--format"),
 		(["--hepl"], "--help"),
 		(["lists", "--hlep"], "--help"),
+		(["--versoin"], "--version"),
 	])
 	func namesTheNearestOption(arguments: [String], option: String) throws {
 		let run = try refused(arguments)

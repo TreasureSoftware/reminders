@@ -37,6 +37,7 @@ reminders reads and changes Apple Reminders on this Mac. This guide is part of t
 - Results go to standard output. Errors go to standard error.
 - Add --help to a command to print its help. "reminders help COMMAND" does the same.
 - "reminders" with no arguments prints a short help.
+- "reminders --version" prints the version.
 
 ## Permissions
 
