@@ -1,5 +1,7 @@
 #!/bin/zsh -f
 
+readonly installer_identity="Developer ID Installer: Zsolt Benke (7PVPPBLE8V)"
+
 readonly output=${0:A:h:h}/dist
 readonly log=$output/package.log
 
@@ -36,6 +38,13 @@ identifier=$(plutil -extract CFBundleIdentifier raw $work/Info.plist) || fail
 version=$(plutil -extract CFBundleShortVersionString raw $work/Info.plist) || fail
 print "identifier: $identifier"
 print "version: $version"
+readonly package=$output/reminders-$version.pkg
+
+begin pkgbuild
+run pkgbuild --root $products --identifier $identifier --version $version --install-location / $work/reminders.pkg
+
+begin productbuild
+run productbuild --package $work/reminders.pkg --sign $installer_identity $package
 
 rm -rf $work
-print "\nresult: ok"
+print "\nresult: ok package=$package"
