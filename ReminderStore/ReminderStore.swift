@@ -101,7 +101,7 @@ struct ReminderStore {
 	private static let frameworkPath = "/System/Library/PrivateFrameworks/ReminderKit.framework/ReminderKit"
 	private static let internalFrameworkPath =
 		"/System/Library/PrivateFrameworks/ReminderKitInternal.framework/ReminderKitInternal"
-	private static let author = "io.decoding.reminders"
+	private static let author = "software.treasure.reminders"
 
 	let store: NSObject
 

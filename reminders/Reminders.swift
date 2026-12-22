@@ -43,6 +43,7 @@ struct Reminders: ParsableCommand {
 
 			'reminders skill show' prints the guide: each command, option, JSON field, exit code and URL form.
 			""",
+		version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
 		subcommands: [
 			Lists.self, Show.self, Add.self, Edit.self, Complete.self, Uncomplete.self, Move.self, DeleteReminders.self,
 			Groups.self, Sections.self, Tags.self, SmartLists.self, Templates.self, Attachments.self, Selection.self,
