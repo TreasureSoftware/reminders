@@ -10,6 +10,7 @@ readonly notary_log=$output/notary-log.json
 mkdir -p $output
 rm -f $log $notary_log $output/reminders-*.pkg(N)
 exec >> $log 2>&1
+unset -m 'SWIFT_DEBUG_*'
 
 work=$(mktemp -d)
 
