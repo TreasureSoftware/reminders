@@ -54,4 +54,4 @@ The permissions belong to `reminders` itself, not to your terminal app.
 - **Reminders, full access:** necessary for each command that reads or changes Reminders. macOS asks on the first run.
 - **Accessibility:** necessary only for `reminders selection`. The command sends Copy to Reminders and then puts the earlier content of the clipboard back. macOS can also ask you to allow the read of the clipboard.
 
-You can change each permission in System Settings > Privacy & Security. The permission follows the signing identity and the bundle ID `io.decoding.reminders`. If you sign with another identity, macOS asks again.
+You can change each permission in System Settings > Privacy & Security. The permission follows the signing identity and the bundle ID `software.treasure.reminders`. If you sign with another identity, macOS asks again.
